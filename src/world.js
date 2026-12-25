@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createWishModel } from './models.js';
 
 const TAU = Math.PI * 2;
 const FOV = 30;
@@ -1299,89 +1300,9 @@ export function createWorld(canvas, handlers = {}) {
 
   function createCollectible(id) {
     const meta = ITEM_META[id];
-    const g = new THREE.Group();
-    g.name = `item-${id}`;
-
-    if (id === 'star') {
-      const shape = new THREE.Shape();
-      for (let i = 0; i < 10; i += 1) {
-        const a = -Math.PI / 2 + (i * Math.PI) / 5;
-        const rr = i % 2 === 0 ? 0.26 : 0.118;
-        const x = Math.cos(a) * rr;
-        const y = Math.sin(a) * rr;
-        if (i === 0) shape.moveTo(x, y);
-        else shape.lineTo(x, y);
-      }
-      shape.closePath();
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.085, bevelEnabled: true, bevelThickness: 0.026, bevelSize: 0.024, bevelSegments: 2, curveSegments: 6 });
-      geo.center();
-      makeMesh(g, geo, starMetal, 0, 0, 0, { cast: false, receive: false });
-    } else if (id === 'heart') {
-      const shape = new THREE.Shape();
-      shape.moveTo(0, -0.2);
-      shape.bezierCurveTo(-0.33, 0.02, -0.23, 0.3, 0, 0.12);
-      shape.bezierCurveTo(0.23, 0.3, 0.33, 0.02, 0, -0.2);
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.024, bevelSize: 0.022, bevelSegments: 2, curveSegments: 14 });
-      geo.center();
-      makeMesh(g, geo, heartMat, 0, 0, 0, { cast: false, receive: false });
-    } else if (id === 'bell') {
-      const profile = [
-        [0.002, -0.198], [0.108, -0.198], [0.142, -0.18], [0.13, -0.135], [0.108, -0.03],
-        [0.09, 0.06], [0.07, 0.14], [0.045, 0.185], [0.018, 0.208],
-      ].map(([r, y]) => new THREE.Vector2(r, y));
-      const geo = new THREE.LatheGeometry(profile, 22);
-      makeMesh(g, geo, bellMat, 0, 0, 0, { cast: false, receive: false });
-      makeMesh(g, new THREE.SphereGeometry(0.034, 10, 8), bellMat, 0, -0.222, 0, { cast: false });
-      makeMesh(g, new THREE.SphereGeometry(0.03, 10, 8), bellMat, 0, 0.222, 0, { cast: false });
-      makeMesh(g, new THREE.TorusGeometry(0.032, 0.011, 8, 16), starMetal, 0, 0.262, 0, { cast: false });
-    } else if (id === 'flame') {
-      makeMesh(g, new THREE.CylinderGeometry(0.086, 0.098, 0.042, 14), lanternMetal, 0, -0.198, 0, { cast: false });
-      makeMesh(g, new THREE.CylinderGeometry(0.078, 0.088, 0.032, 14), lanternMetal, 0, 0.14, 0, { cast: false });
-      makeMesh(g, new THREE.CylinderGeometry(0.028, 0.058, 0.062, 12), lanternMetal, 0, 0.185, 0, { cast: false });
-      makeMesh(g, new THREE.TorusGeometry(0.028, 0.011, 8, 16), lanternMetal, 0, 0.238, 0, { cast: false });
-      const glass = makeMesh(g, new THREE.CylinderGeometry(0.076, 0.08, 0.3, 14, 1, true), lanternGlassMat, 0, -0.026, 0, { cast: false, receive: false });
-      glass.renderOrder = 6;
-      for (const a of [Math.PI / 4, (Math.PI * 3) / 4, (Math.PI * 5) / 4, (Math.PI * 7) / 4]) {
-        makeMesh(g, new THREE.BoxGeometry(0.014, 0.31, 0.014), lanternMetal, Math.cos(a) * 0.074, -0.026, Math.sin(a) * 0.074, { cast: false });
-      }
-      const flameProfile = [
-        [0.002, -0.08], [0.036, -0.055], [0.052, -0.004], [0.04, 0.05], [0.02, 0.092], [0.002, 0.122],
-      ].map(([r, y]) => new THREE.Vector2(r, y));
-      const flameGeo = new THREE.LatheGeometry(flameProfile, 10);
-      const outer = makeMesh(g, flameGeo, flameOuterMat, 0, -0.028, 0, { cast: false, receive: false });
-      const inner = makeMesh(g, flameGeo, flameInnerMat, 0, -0.045, 0, { cast: false, receive: false, scale: 0.56 });
-      outer.renderOrder = 5;
-      inner.renderOrder = 5;
-      itemFlames[id] = { outer, inner };
-    } else if (id === 'key') {
-      makeMesh(g, new THREE.TorusGeometry(0.074, 0.027, 10, 24), keyMat, 0, 0.136, 0, { cast: false });
-      makeMesh(g, new THREE.CylinderGeometry(0.022, 0.022, 0.29, 10), keyMat, 0, -0.073, 0, { cast: false });
-      makeMesh(g, new THREE.CylinderGeometry(0.045, 0.045, 0.026, 12), keyMat, 0, 0.052, 0, { cast: false });
-      makeMesh(g, new THREE.BoxGeometry(0.078, 0.036, 0.028), keyMat, 0.043, -0.114, 0, { cast: false });
-      makeMesh(g, new THREE.BoxGeometry(0.058, 0.032, 0.028), keyMat, 0.033, -0.172, 0, { cast: false });
-    } else if (id === 'snowflake') {
-      makeMesh(g, new THREE.OctahedronGeometry(0.072, 0), snowCrystalMat, 0, 0, 0, { cast: false, receive: false });
-      makeMesh(g, new THREE.TorusGeometry(0.076, 0.01, 6, 24), snowCrystalMat, 0, 0, 0, { cast: false, receive: false });
-      for (let k = 0; k < 6; k += 1) {
-        const arm = new THREE.Group();
-        arm.rotation.z = (k * Math.PI) / 3;
-        g.add(arm);
-        makeMesh(arm, new THREE.BoxGeometry(0.023, 0.23, 0.023), snowCrystalMat, 0, 0.137, 0, { cast: false, receive: false });
-        for (const s of [-1, 1]) {
-          makeMesh(arm, new THREE.BoxGeometry(0.018, 0.092, 0.018), snowCrystalMat, s * 0.031, 0.114, 0, { rz: -s * 0.82, cast: false, receive: false });
-          makeMesh(arm, new THREE.OctahedronGeometry(0.028, 0), snowCrystalMat, s * 0.04, 0.08, 0, { cast: false, receive: false, scale: 0.9 });
-        }
-        makeMesh(arm, new THREE.OctahedronGeometry(0.034, 0), snowCrystalMat, 0, 0.266, 0, { cast: false, receive: false });
-      }
-    } else if (id === 'gift') {
-      makeMesh(g, new THREE.BoxGeometry(0.36, 0.27, 0.28), giftWrapMat, 0, -0.01, 0, { cast: false, receive: false });
-      makeMesh(g, new THREE.BoxGeometry(0.4, 0.064, 0.315), giftRibbonMat, 0, 0.14, 0, { cast: false, receive: false });
-      makeMesh(g, new THREE.BoxGeometry(0.064, 0.276, 0.288), giftRibbonMat, 0, -0.01, 0, { cast: false, receive: false });
-      makeMesh(g, new THREE.BoxGeometry(0.366, 0.276, 0.064), giftRibbonMat, 0, -0.01, 0, { cast: false, receive: false });
-      for (const s of [-1, 1]) {
-        makeMesh(g, new THREE.TorusGeometry(0.064, 0.021, 8, 16), giftRibbonMat, s * 0.066, 0.205, 0, { rz: s * 0.62, cast: false, receive: false, stretch: [1, 0.72, 1] });
-      }
-      makeMesh(g, new THREE.SphereGeometry(0.036, 10, 8), giftRibbonMat, 0, 0.183, 0.006, { cast: false, receive: false });
+    const g = createWishModel(id);
+    if (id === 'flame') {
+      itemFlames[id] = { outer: g.userData.flameOuter, inner: g.userData.flameInner };
     }
 
     const glow = addGlow(g, meta.color, meta.glow, meta.glowSize, meta.glowSize, 0, meta.hitY || 0, 0);
@@ -1407,6 +1328,9 @@ export function createWorld(canvas, handlers = {}) {
   };
 
   const items = {};
+  const showcase = { group: new THREE.Group(), items: [], orderKey: '', active: false, phase: 0, dir: 1, speed: 0, visibility: 0 };
+  showcase.group.visible = false;
+  scene.add(showcase.group);
   ITEM_IDS.forEach((id, i) => {
     const built = createCollectible(id);
     const meta = ITEM_META[id];
@@ -1696,6 +1620,78 @@ export function createWorld(canvas, handlers = {}) {
   let target = { D: 32, x: 0, y: ROOT_Y };
   const view = { D: 32, x: 0, y: ROOT_Y };
 
+  function clearShowcase() {
+    while (showcase.group.children.length) {
+      const c = showcase.group.children[0];
+      showcase.group.remove(c);
+      c.traverse((n) => {
+        if (n.geometry) n.geometry.dispose();
+      });
+    }
+    showcase.items = [];
+    showcase.orderKey = '';
+  }
+
+  function ensureShowcase(order) {
+    const key = (order || []).join('|');
+    if (key === showcase.orderKey && showcase.items.length) return;
+    clearShowcase();
+    showcase.orderKey = key;
+    (order || []).forEach((id, index) => {
+      if (!WISH_META[id]) return;
+      const model = createWishModel(id);
+      model.scale.setScalar(1.05);
+      model.position.set(0, -2, 0);
+      model.userData.baseIndex = index;
+      model.userData.id = id;
+      showcase.group.add(model);
+      showcase.items.push(model);
+    });
+  }
+
+  function setShowcase(order, active, speed, dir) {
+    ensureShowcase(order);
+    showcase.active = Boolean(active && showcase.items.length);
+    showcase.speed = Math.max(0, Math.min(2, Number(speed) || 0));
+    if (dir) showcase.dir = dir < 0 ? -1 : 1;
+  }
+
+  function updateShowcase(dt) {
+    const targetVis = showcase.active ? 1 : 0;
+    const k = targetVis > showcase.visibility ? 1 - Math.exp(-dt * 2.8) : 1 - Math.exp(-dt * 2.2);
+    showcase.visibility += (targetVis - showcase.visibility) * k;
+    if (showcase.visibility < 0.01 && !showcase.active) {
+      showcase.group.visible = false;
+      showcase.items.forEach((m) => { m.visible = false; });
+      return;
+    }
+    showcase.group.visible = true;
+    const n = showcase.items.length || 1;
+    const radius = 1.35;
+    const yBase = 3.45;
+    const speed = showcase.active ? (0.12 + showcase.speed * 0.9) : 0.06;
+    showcase.phase += dt * speed * showcase.dir;
+    showcase.items.forEach((m, i) => {
+      const t = (i / n) * Math.PI * 2 + showcase.phase;
+      const appear = Math.max(0, Math.min(1, showcase.visibility * 1.2 - (i / n) * 0.18));
+      const ease = appear * appear * (3 - 2 * appear);
+      const x = Math.cos(t) * radius;
+      const z = Math.sin(t) * radius * 0.55;
+      const y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.5;
+      m.visible = ease > 0.01;
+      m.position.set(x, y, z);
+      m.rotation.y = -t + Math.PI / 2;
+      m.rotation.x = Math.sin(t + i) * 0.06;
+      const s = 1.02 * (0.75 + ease * 0.25);
+      m.scale.setScalar(s);
+      if (m.userData.flameOuter) {
+        const f = 0.85 + Math.sin(performance.now() * 0.006 + i) * 0.08;
+        m.userData.flameOuter.scale.setScalar(f);
+        if (m.userData.flameInner) m.userData.flameInner.scale.setScalar(f * 0.92);
+      }
+    });
+  }
+
   function computeTarget() {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -1705,16 +1701,19 @@ export function createWorld(canvas, handlers = {}) {
     if (compact) {
       if (mode === 'landing') b = { cx: 0.73, cy: 0.5, aw: 0.46, ah: 0.9 };
       else if (mode === 'finale') b = { cx: 0.24, cy: 0.5, aw: 0.4, ah: 0.86 };
+      else if (mode === 'musicbox') b = { cx: 0.74, cy: 0.2, aw: 0.36, ah: 0.32 };
       else if (noteOpen) b = { cx: 0.27, cy: 0.5, aw: 0.38, ah: 0.8 };
       else b = { cx: 0.5, cy: 0.52, aw: 0.56, ah: 0.78 };
     } else if (mobile) {
       if (mode === 'landing') b = { cx: 0.5, cy: 0.675, aw: 0.9, ah: 0.41 };
       else if (mode === 'finale') b = { cx: 0.5, cy: 0.235, aw: 0.72, ah: 0.35 };
+      else if (mode === 'musicbox') b = { cx: 0.7, cy: 0.16, aw: 0.5, ah: 0.26 };
       else if (noteOpen) b = { cx: 0.5, cy: 0.235, aw: 0.8, ah: 0.34 };
       else b = { cx: 0.5, cy: 0.45, aw: 0.97, ah: 0.62 };
     } else {
       if (mode === 'landing') b = { cx: 0.71, cy: 0.51, aw: 0.46, ah: 0.86 };
       else if (mode === 'finale') b = { cx: 0.32, cy: 0.5, aw: 0.52, ah: 0.84 };
+      else if (mode === 'musicbox') b = { cx: 0.78, cy: 0.44, aw: 0.3, ah: 0.56 };
       else if (noteOpen) b = { cx: 0.345, cy: 0.5, aw: 0.5, ah: 0.72 };
       else b = { cx: 0.5, cy: 0.49, aw: 0.62, ah: 0.74 };
     }
@@ -2012,6 +2011,10 @@ export function createWorld(canvas, handlers = {}) {
       yaw += dt * 0.065 * motionScale;
       yawVel = 0;
       autoSpin = 0;
+    } else if (mode === 'musicbox') {
+      yaw += dt * 0.026 * motionScale;
+      yawVel = 0;
+      autoSpin = 0;
     } else if (mode === 'finale') {
       const hero = -0.12 + Math.round((yaw + 0.12) / TAU) * TAU;
       yaw += (hero - yaw) * (1 - Math.exp(-1.5 * dt * Math.max(0.65, motionScale)));
@@ -2300,6 +2303,7 @@ export function createWorld(canvas, handlers = {}) {
     updateView(dt);
     updateItems(dt, elapsed);
     updateScene(dt, elapsed);
+    updateShowcase(dt);
     updateBursts(dt);
     renderer.render(scene, camera);
   }
@@ -2323,6 +2327,7 @@ export function createWorld(canvas, handlers = {}) {
     triggerShake,
     celebrate,
     snapshot,
+    setShowcase,
     dispose,
   };
 }

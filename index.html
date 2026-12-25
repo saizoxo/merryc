@@ -186,6 +186,8 @@
           <div class="dock__row">
             <button class="btn btn--small btn--paper dock__letter" id="read-letter" type="button">Read the letter</button>
             <button class="btn btn--small dock__hide" id="hide-again" type="button" aria-label="Hide all seven wishes again" hidden>Hide again</button>
+            <button class="btn btn--small dock__shelf" id="open-shelf" type="button" hidden>Open our shelf</button>
+            <button class="btn btn--small dock__film" id="open-film" type="button" hidden>Make our film</button>
           </div>
         </div>
 
@@ -216,6 +218,104 @@
 
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
+
+    <div class="musicbox" id="musicbox" aria-hidden="true">
+      <div class="musicbox__backdrop" id="musicbox-backdrop"></div>
+      <div class="musicbox__panel" role="dialog" aria-modal="false" aria-labelledby="musicbox-title">
+        <p class="musicbox__kicker" id="musicbox-kicker">one more hidden thing</p>
+        <h2 class="musicbox__title" id="musicbox-title">our little music box</h2>
+        <p class="musicbox__hint" id="musicbox-hint"></p>
+        <div class="musicbox__stage">
+          <div class="musicbox__box" id="musicbox-box">
+            <div class="musicbox__lid"></div>
+            <div class="musicbox__body">
+              <div class="musicbox__trim"></div>
+              <div class="musicbox__window">
+                <div class="musicbox__counter" aria-label="Song time">
+                  <div class="musicbox__counter-label">min</div>
+                  <div class="musicbox__counter-label">sec</div>
+                  <div class="musicbox__drum" id="drum-min-ten"><span>0</span></div>
+                  <div class="musicbox__drum" id="drum-min-one"><span>0</span></div>
+                  <div class="musicbox__drum" id="drum-sec-ten"><span>0</span></div>
+                  <div class="musicbox__drum" id="drum-sec-one"><span>0</span></div>
+                </div>
+                <div class="musicbox__notes" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+              <div class="musicbox__feet" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            </div>
+            <button class="musicbox__crank" id="musicbox-crank" type="button" aria-label="Turn the music box handle">
+              <span class="musicbox__crank-arm" id="musicbox-crank-arm">
+                <span class="musicbox__crank-knob"></span>
+              </span>
+            </button>
+          </div>
+        </div>
+        <p class="musicbox__status" id="musicbox-status" role="status" aria-live="polite"></p>
+        <button class="btn btn--small btn--paper musicbox__close" id="musicbox-close" type="button">Tuck it away</button>
+      </div>
+    </div>
+
+    <dialog class="letter letter--secret" id="secret-card" aria-labelledby="secret-title">
+      <div class="letter__paper">
+        <button class="icon-btn letter__close" id="secret-close" type="button" aria-label="Close"></button>
+        <p class="letter__kicker" id="secret-kicker">one more thing hidden deeper</p>
+        <h2 class="letter__title" id="secret-title">deep down,<br /><em>it was always there.</em></h2>
+        <div class="letter__body" id="secret-body"></div>
+        <p class="letter__sign" id="secret-sign"></p>
+        <p class="letter__ps" id="secret-ps"></p>
+        <div class="letter__actions">
+          <button class="btn btn--ink" id="secret-keep" type="button">Keep this close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="shelf" id="shelf-dialog" aria-hidden="true">
+      <div class="shelf__paper">
+        <div class="shelf__top">
+          <div>
+            <p class="shelf__kicker" id="shelf-kicker">everything we kept</p>
+            <h2 class="shelf__title" id="shelf-title">our little shelf</h2>
+          </div>
+          <button class="icon-btn shelf__close" id="shelf-close" type="button" aria-label="Close"></button>
+        </div>
+        <div class="shelf__stage">
+          <canvas class="shelf__canvas" id="shelf-canvas" aria-label="A wooden shelf with keepsakes" role="img"></canvas>
+        </div>
+        <p class="shelf__status" id="shelf-status" role="status" aria-live="polite"></p>
+        <div class="shelf__hotbar" id="shelf-hotbar" aria-label="Keepsakes"></div>
+        <p class="shelf__hint" id="shelf-hint"></p>
+        <div class="shelf__actions">
+          <button class="btn btn--small btn--paper" id="shelf-place-all" type="button">Place them all</button>
+          <button class="btn btn--small" id="shelf-clear" type="button">Clear the shelf</button>
+          <button class="btn btn--small btn--ink" id="shelf-save" type="button">Save the shelf</button>
+        </div>
+      </div>
+    </div>
+
+    <dialog class="film" id="film" aria-labelledby="film-title">
+      <div class="film__paper">
+        <button class="icon-btn film__close" id="film-close" type="button" aria-label="Close"></button>
+        <p class="film__kicker" id="film-kicker">a little moving picture</p>
+        <h2 class="film__title" id="film-title">our little film</h2>
+        <p class="film__lead" id="film-lead"></p>
+        <div class="film__choices" id="film-choices">
+          <button class="film__choice is-selected" id="film-song-own" type="button">
+            <span class="film__choice-name" id="film-song-own-name">our song</span>
+            <span class="film__choice-sub" id="film-song-own-sub"></span>
+          </button>
+          <button class="film__choice" id="film-song-lullaby" type="button">
+            <span class="film__choice-name" id="film-song-lullaby-name">a music box lullaby</span>
+            <span class="film__choice-sub" id="film-song-lullaby-sub"></span>
+          </button>
+        </div>
+        <p class="film__status" id="film-status" role="status" aria-live="polite"></p>
+        <div class="film__actions">
+          <button class="btn btn--ink" id="film-make" type="button">Make our film</button>
+        </div>
+      </div>
+    </dialog>
 
     <dialog class="letter" id="letter" aria-labelledby="letter-title">
       <div class="letter__paper">

@@ -1,9 +1,12 @@
+import { SONG_NOTES } from './songnotes.js';
+
 const BPM = 72;
 const BEAT = 60 / BPM;
 const BAR = BEAT * 3;
 const WISH_IDS = ['star', 'flame', 'heart', 'key', 'bell', 'snowflake', 'gift'];
 
 const tone = (note, ref = 440) => ref * Math.pow(2, (note - 69) / 12);
+const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 const VOICES = {
   box: { wave: 'triangle', attack: 0.008, partials: [[2.004, 0.26, 'sine'], [3.01, 0.07, 'sine']] },
@@ -159,6 +162,11 @@ export class MusicBox {
     this.nextBarTime = 0;
     this.timer = null;
     this.noiseBuffer = null;
+    this.songBuffer = null;
+    this.songRevBuffer = null;
+    this.songLoad = null;
+    this.songDuration = 0;
+    this.mb = null;
     this.onVisibility = this.onVisibility.bind(this);
   }
 
@@ -568,5 +576,377 @@ export class MusicBox {
     tg.connect(this.fxBus);
     thump.start(now);
     thump.stop(now + 0.46);
+  }
+
+  async ensureSong(url) {
+    if (this.songBuffer) return this.songBuffer;
+    if (!url) throw new Error('no song');
+    if (!this.songLoad) {
+      this.songLoad = (async () => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('song request');
+        const data = await res.arrayBuffer();
+        let decodeCtx = this.ctx;
+        try {
+          const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          if (Offline) decodeCtx = new Offline(1, 1, 32000);
+        } catch (error) {
+          decodeCtx = this.ctx;
+        }
+        const buffer = await new Promise((resolve, reject) => {
+          let settled = false;
+          const ok = (b) => {
+            if (!settled) {
+              settled = true;
+              resolve(b);
+            }
+          };
+          const bad = (e) => {
+            if (!settled) {
+              settled = true;
+              reject(e);
+            }
+          };
+          try {
+            const p = decodeCtx.decodeAudioData(data, ok, bad);
+            if (p && typeof p.then === 'function') p.then(ok, bad);
+          } catch (error) {
+            bad(error);
+          }
+        });
+        const rev = this.ctx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+        for (let c = 0; c < buffer.numberOfChannels; c += 1) {
+          const src = buffer.getChannelData(c);
+          const dst = rev.getChannelData(c);
+          for (let i = 0; i < src.length; i += 1) dst[i] = src[src.length - 1 - i];
+        }
+        this.songBuffer = buffer;
+        this.songRevBuffer = rev;
+        this.songDuration = buffer.duration;
+        return buffer;
+      })().catch((error) => {
+        this.songLoad = null;
+        throw error;
+      });
+    }
+    return this.songLoad;
+  }
+
+  makeDriveCurve() {
+    const n = 1024;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i += 1) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(2.4 * x) / Math.tanh(2.4);
+    }
+    return curve;
+  }
+
+  setupMusicBox() {
+    const ctx = this.ctx;
+    const input = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 18000;
+    filter.Q.value = 0.7;
+    const drive = ctx.createGain();
+    drive.gain.value = 0.9;
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.makeDriveCurve();
+    shaper.oversample = '2x';
+    const level = ctx.createGain();
+    level.gain.value = 0.0001;
+    input.connect(filter);
+    filter.connect(drive);
+    drive.connect(shaper);
+    shaper.connect(level);
+    level.connect(this.master);
+    const send = ctx.createGain();
+    send.gain.value = 0.16;
+    level.connect(send);
+    send.connect(this.reverb);
+    this.mb = {
+      input,
+      filter,
+      drive,
+      shaper,
+      level,
+      send,
+      pos: 0,
+      speed: 0,
+      dir: 1,
+      active: false,
+      source: null,
+      reversed: false,
+      anchorPos: 0,
+      anchorTime: 0,
+      played: 0,
+      startOffset: 0,
+      rate: 0,
+      complete: false,
+    };
+  }
+
+  async enterMusicBox(url) {
+    if (!this.started) await this.start();
+    if (!this.started || !this.ctx) return null;
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch (error) {
+        return null;
+      }
+    }
+    const buffer = await this.ensureSong(url);
+    if (!buffer) return null;
+    if (!this.mb) this.setupMusicBox();
+    this.mbStop(0.03);
+    const mb = this.mb;
+    mb.pos = 0;
+    mb.dir = 1;
+    mb.speed = 0;
+    mb.rate = 0;
+    mb.played = 0;
+    mb.complete = false;
+    mb.level.gain.cancelScheduledValues(this.ctx.currentTime);
+    mb.level.gain.value = 0.0001;
+    this.setHoldDuck(true, 0.4);
+    return { duration: this.songDuration };
+  }
+
+  mbStop(fade = 0.06) {
+    const mb = this.mb;
+    if (!mb || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const g = mb.level.gain;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(0.0001, now, Math.max(0.02, fade / 3));
+    if (mb.source) {
+      const old = mb.source;
+      mb.source = null;
+      try {
+        old.stop(now);
+      } catch (error) {
+        mb.source = null;
+      }
+    }
+    mb.active = false;
+    mb.rate = 0;
+  }
+
+  mbStartSource(pos, reversed, rate) {
+    const ctx = this.ctx;
+    const mb = this.mb;
+    const dur = this.songDuration;
+    if (mb.source) {
+      try {
+        mb.source.stop(ctx.currentTime);
+      } catch (error) {
+        mb.source = null;
+      }
+      mb.source = null;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = reversed ? this.songRevBuffer : this.songBuffer;
+    const startAt = ctx.currentTime + 0.015;
+    const offset = clampNum(reversed ? dur - pos : pos, 0, Math.max(0.001, dur - 0.02));
+    const r = clampNum(rate, 0.03, 1);
+    src.playbackRate.value = r;
+    src.connect(mb.input);
+    src.start(startAt, offset);
+    mb.source = src;
+    mb.reversed = reversed;
+    mb.anchorPos = pos;
+    mb.anchorTime = startAt;
+    mb.startOffset = offset;
+    mb.played = 0;
+    mb.rate = r;
+    mb.active = true;
+    const g = mb.level.gain;
+    g.cancelScheduledValues(ctx.currentTime);
+    g.setTargetAtTime(0.9, ctx.currentTime, 0.03);
+  }
+
+  mbPluck(prev, pos, forward, dt) {
+    const mb = this.mb;
+    if (!mb || !this.ctx) return;
+    const now = this.ctx.currentTime + 0.02;
+    const span = Math.abs(pos - prev);
+    if (span < 0.00001) return;
+    const lo = forward ? prev : pos;
+    const hi = forward ? pos : prev;
+    let played = 0;
+    for (let i = 0; i < SONG_NOTES.length; i += 1) {
+      const [t, midi, len] = SONG_NOTES[i];
+      if (t < lo - 0.0001 || t > hi + 0.0001) continue;
+      const frac = forward ? (t - prev) / span : (prev - t) / span;
+      const at = now + clampNum(frac, 0, 1) * Math.max(0.01, Math.min(0.25, dt));
+      const gain = 0.032 * clampNum(mb.speed + 0.15, 0.35, 1);
+      this.pluck(midi, at, gain, Math.min(1.8, 0.75 + len), this.fxBus, 440, 'box');
+      this.pluck(midi + 12, at, gain * 0.32, 1.15, this.fxBus, 440, 'glass');
+      played += 1;
+      if (played >= 5) break;
+    }
+  }
+
+  musicBoxTick(deltaRevs, dt) {
+    const mb = this.mb;
+    if (!mb || !this.ctx || !this.songBuffer) return null;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const dur = this.songDuration;
+    const step = Number(deltaRevs) || 0;
+    const delta = dt > 0 ? dt : 1 / 60;
+    const rawSpeed = Math.abs(step) / delta;
+    if (Math.abs(step) < 0.00005 || rawSpeed < 0.02) {
+      mb.speed *= Math.exp(-delta * 9);
+      if (mb.active) this.mbStop(0.1);
+      return { pos: mb.pos, duration: dur, speed: 0, dir: mb.dir, active: false, complete: mb.complete };
+    }
+    const dir = step > 0 ? 1 : -1;
+    const prev = mb.pos;
+    let pos = clampNum(prev + step, 0, dur);
+    if (dir < 0 && prev >= dur - 0.001) mb.complete = false;
+    if (pos === prev && ((dir > 0 && prev >= dur) || (dir < 0 && prev <= 0))) {
+      if (dir > 0 && pos >= dur) mb.complete = true;
+      this.mbStop(0.14);
+      mb.speed = 0;
+      mb.dir = dir;
+      return { pos, duration: dur, speed: 0, dir, active: false, complete: mb.complete && dir > 0 };
+    }
+    mb.dir = dir;
+    mb.pos = pos;
+    mb.speed = clampNum(rawSpeed, 0, 1);
+    if (dir > 0 && pos >= dur - 0.001) {
+      mb.pos = dur;
+      mb.complete = true;
+      mb.speed = 0;
+      this.mbPluck(prev, dur, true, delta);
+      this.mbStop(0.4);
+      return { pos: dur, duration: dur, speed: 0, dir, active: false, complete: true };
+    }
+    const reversed = dir < 0;
+    const rate = clampNum(rawSpeed, 0.03, 1);
+    if (!mb.source || mb.reversed !== reversed) {
+      this.mbStartSource(pos, reversed, rate);
+    } else {
+      mb.source.playbackRate.setTargetAtTime(rate, now, 0.04);
+      mb.played += mb.rate * delta;
+      mb.rate = rate;
+      const targetOffset = reversed ? dur - pos : pos;
+      const expectOffset = mb.startOffset + mb.played;
+      if (Math.abs(targetOffset - expectOffset) > 0.24 || targetOffset <= 0.005 || targetOffset >= dur - 0.005) {
+        this.mbStartSource(pos, reversed, rate);
+      }
+    }
+    const eff = mb.speed;
+    mb.filter.frequency.setTargetAtTime(340 + 17000 * Math.pow(eff, 1.25), now, 0.07);
+    mb.drive.gain.setTargetAtTime(0.9 + Math.pow(1 - eff, 2) * 1.25, now, 0.07);
+    mb.level.gain.cancelScheduledValues(now);
+    mb.level.gain.setTargetAtTime(0.86 + 0.08 * eff, now, 0.05);
+    this.mbPluck(prev, pos, dir > 0, delta);
+    return { pos, duration: dur, speed: eff, dir, active: true, complete: false };
+  }
+
+  exitMusicBox() {
+    const mb = this.mb;
+    if (mb) {
+      this.mbStop(0.09);
+      mb.speed = 0;
+    }
+    this.setHoldDuck(false, 0.9);
+  }
+
+  ratchet(speed = 0.5, dir = 1) {
+    if (!this.started || !this.ctx || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime + 0.005;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 2.4;
+    band.frequency.value = 1900 + clampNum(speed, 0, 1) * 1300 + (dir < 0 ? -300 : 0);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.018 + 0.028 * clampNum(speed, 0, 1), now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    src.connect(band);
+    band.connect(g);
+    g.connect(this.fxBus);
+    src.start(now, Math.random() * 0.4);
+    src.stop(now + 0.06);
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(dir < 0 ? 520 : 720, now);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.035);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.exponentialRampToValueAtTime(0.02, now + 0.005);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    osc.connect(og);
+    og.connect(this.fxBus);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  filmLullaby(destination, when, intro, sceneDur, finale, order) {
+    if (!this.ctx) return null;
+    const ctx = this.ctx;
+    const bus = ctx.createGain();
+    bus.gain.value = 1;
+    const rec = ctx.createGain();
+    rec.gain.value = 0.86;
+    bus.connect(rec);
+    rec.connect(destination);
+    const mon = ctx.createGain();
+    mon.gain.value = 0.42;
+    bus.connect(mon);
+    mon.connect(this.master);
+    const ids = (order || []).filter((id) => WISH_MUSIC[id]);
+    const t = when;
+    this.pad([57, 60, 64, 71], t, intro + 0.8, 0.04, bus, 440, 880);
+    this.bass(45, t + 0.05, 0.075, bus, 440);
+    ids.forEach((id, index) => {
+      const motif = WISH_MUSIC[id];
+      const start = when + intro + index * sceneDur;
+      const beat = 60 / motif.bpm;
+      const span = motif.beats * beat;
+      const fit = Math.min(1.05, (sceneDur * 0.96) / span);
+      const firstPad = motif.pad[0];
+      this.pad(firstPad[2], start + 0.02, Math.min(sceneDur * 0.92, firstPad[1] * beat * fit), 0.045, bus, motif.ref, motif.cutoff);
+      this.bass(motif.bass[0][1], start + 0.02, 0.07, bus, motif.ref);
+      motif.notes.forEach(([at, note, len, gain = 0.1]) => {
+        const atT = at * beat * fit;
+        if (atT > sceneDur * 0.9) return;
+        this.pluck(note, start + atT, Math.min(0.1, gain), Math.max(0.9, len * beat * fit * 1.9), bus, motif.ref, motif.voice);
+      });
+      motif.notes.slice(0, 6).forEach(([at, note, len, gain = 0.1]) => {
+        const atT = at * beat * fit;
+        if (atT > sceneDur * 0.9) return;
+        this.pluck(note + 12, start + atT + 0.012, 0.02, 1.2, bus, motif.ref, 'glass');
+      });
+    });
+    const fin = when + intro + ids.length * sceneDur;
+    this.pad([50, 57, 60, 65, 69], fin + 0.1, finale - 1.4, 0.052, bus, 440, 900);
+    this.bass(38, fin + 0.1, 0.085, bus, 440);
+    ids.forEach((id, i) => {
+      const note = WISH_MUSIC[id].seal;
+      this.pluck(note, fin + 0.5 + i * 0.42, 0.085, 2.6, bus, 440, 'box');
+      this.pluck(note + 12, fin + 0.51 + i * 0.42, 0.026, 1.7, bus, 440, 'glass');
+    });
+    const topAt = Math.min(when + intro + ids.length * sceneDur + finale - 1.1, fin + 0.5 + ids.length * 0.42 + 0.7);
+    [86, 90, 93, 98].forEach((note, i) => this.pluck(note, topAt + i * 0.05, 0.06 - i * 0.006, 3.0, bus, 440, 'box'));
+    return {
+      stop: () => {
+        try {
+          rec.disconnect();
+          mon.disconnect();
+          bus.disconnect();
+        } catch (error) {
+          return;
+        }
+      },
+    };
   }
 }

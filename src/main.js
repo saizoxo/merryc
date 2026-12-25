@@ -8,6 +8,8 @@ import { MusicBox } from './music.js';
 import { createWorld } from './world.js';
 import { makePostcard } from './postcard.js';
 import { swipeDirection } from './swipe.js';
+import { createShelf } from './shelf.js';
+import { makeFilm } from './film.js';
 import songUrl from './assets/two.mp3';
 
 const STORAGE_KEY = 'a-little-christmas:v1';
@@ -46,6 +48,50 @@ const shakeBtn = $('shake');
 const postcardBtn = $('postcard');
 const postcardLabel = $('postcard-label');
 const hideAgainBtn = $('hide-again');
+const openShelfBtn = $('open-shelf');
+const openFilmBtn = $('open-film');
+const musicboxEl = $('musicbox');
+const musicboxHint = $('musicbox-hint');
+const musicboxStatus = $('musicbox-status');
+const musicboxClose = $('musicbox-close');
+const musicboxCrank = $('musicbox-crank');
+const musicboxCrankArm = $('musicbox-crank-arm');
+const drumMinTen = $('drum-min-ten');
+const drumMinOne = $('drum-min-one');
+const drumSecTen = $('drum-sec-ten');
+const drumSecOne = $('drum-sec-one');
+const secretCard = $('secret-card');
+const secretClose = $('secret-close');
+const secretKeep = $('secret-keep');
+const secretKicker = $('secret-kicker');
+const secretTitle = $('secret-title');
+const secretBody = $('secret-body');
+const secretSign = $('secret-sign');
+const secretPs = $('secret-ps');
+const shelfDialog = $('shelf-dialog');
+const shelfClose = $('shelf-close');
+const shelfCanvas = $('shelf-canvas');
+const shelfStatus = $('shelf-status');
+const shelfHotbar = $('shelf-hotbar');
+const shelfHint = $('shelf-hint');
+const shelfPlaceAll = $('shelf-place-all');
+const shelfClearBtn = $('shelf-clear');
+const shelfSaveBtn = $('shelf-save');
+const shelfKickerEl = $('shelf-kicker');
+const shelfTitleEl = $('shelf-title');
+const filmDialog = $('film');
+const filmClose = $('film-close');
+const filmKicker = $('film-kicker');
+const filmTitle = $('film-title');
+const filmLead = $('film-lead');
+const filmStatus = $('film-status');
+const filmMake = $('film-make');
+const filmSongOwn = $('film-song-own');
+const filmSongLullaby = $('film-song-lullaby');
+const filmSongOwnName = $('film-song-own-name');
+const filmSongOwnSub = $('film-song-own-sub');
+const filmSongLullabyName = $('film-song-lullaby-name');
+const filmSongLullabySub = $('film-song-lullaby-sub');
 
 const items = gift.items;
 const itemById = new Map(items.map((item) => [item.id, item]));
@@ -79,22 +125,56 @@ let lastAcc = null;
 let lastMotionAt = 0;
 let motionEnergy = 0;
 let lastSensorShake = 0;
+let boxOpen = false;
+let boxBusy = false;
+let boxAngle = 0;
+let boxLastAngle = 0;
+let boxDragging = false;
+let boxPointerId = null;
+let boxLastTick = 0;
+let boxAccum = 0;
+let boxAuto = 0;
+let filmMode = 'song';
+let filmBusy = false;
+let shelf = null;
+let shelfMounted = false;
 
 function loadState() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { hung: [] };
+    if (!raw) return { hung: [], boxDone: false, secretSeen: false, shelfPlaced: [] };
     const parsed = JSON.parse(raw);
     const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.hung) ? parsed.hung : [];
-    return { hung: ids.filter((id) => list.includes(id)) };
+    const seen = new Set();
+    const hung = [];
+    list.forEach((id) => {
+      if (ids.includes(id) && !seen.has(id)) {
+        seen.add(id);
+        hung.push(id);
+      }
+    });
+    const shelfPlaced = Array.isArray(parsed && parsed.shelfPlaced)
+      ? parsed.shelfPlaced.filter((id) => typeof id === 'string')
+      : [];
+    return {
+      hung,
+      boxDone: Boolean(parsed && parsed.boxDone),
+      secretSeen: Boolean(parsed && parsed.secretSeen),
+      shelfPlaced,
+    };
   } catch (error) {
-    return { hung: [] };
+    return { hung: [], boxDone: false, secretSeen: false, shelfPlaced: [] };
   }
 }
 
 function saveState() {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ hung: state.hung }));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      hung: state.hung,
+      boxDone: Boolean(state.boxDone),
+      secretSeen: Boolean(state.secretSeen),
+      shelfPlaced: Array.isArray(state.shelfPlaced) ? state.shelfPlaced : [],
+    }));
   } catch (error) {
     return;
   }
@@ -124,6 +204,9 @@ function buildStatic() {
   $('shake-icon').innerHTML = icon('shake');
   tagClose.innerHTML = icon('close');
   $('letter-close').innerHTML = icon('close');
+  secretClose.innerHTML = icon('close');
+  shelfClose.innerHTML = icon('close');
+  filmClose.innerHTML = icon('close');
   tagMark.innerHTML = icon('star');
 
   const title = $('intro-title');
@@ -218,11 +301,17 @@ function updateGarland(animateId = null) {
   });
 }
 
+function canOpenShelf() {
+  return Boolean(state.boxDone && state.secretSeen);
+}
+
 function updateCompletionUi() {
   const complete = allHung();
   body.classList.toggle('is-complete', complete);
   $('guide').textContent = complete ? 'All seven wishes are on our tree now. Stay as long as you like, gudiya.' : gift.guide;
   hideAgainBtn.hidden = state.hung.length === 0;
+  openShelfBtn.hidden = !canOpenShelf();
+  openFilmBtn.hidden = state.hung.length === 0;
 }
 
 function resetHideConfirm() {
@@ -234,6 +323,7 @@ function resetHideConfirm() {
 
 function hideGiftsAgain() {
   if (hangLock || pendingFinale || letter.open || !state.hung.length) return;
+  if (boxOpen || filmBusy) return;
   if (!hideAgainBtn.classList.contains('is-confirming')) {
     hideAgainBtn.classList.add('is-confirming');
     hideAgainBtn.textContent = 'Tap again to hide';
@@ -242,14 +332,16 @@ function hideGiftsAgain() {
     return;
   }
   resetHideConfirm();
+  if (shelfDialog.classList.contains('is-open')) closeShelf();
   if (current) closeTag({ restoreFocus: false });
   state.hung = [];
+  state.shelfPlaced = [];
   saveState();
   hideHint();
   world?.setState({ hung: [] });
   updateGarland();
   updateCompletionUi();
-  showToast('the wishes are hidden again. happy hunting, gudiya.', false, 2600);
+  showToast(gift.shelfEmpty, false, 3200);
   window.requestAnimationFrame(() => {
     if (current || letter.open || body.classList.contains('mode-finale')) return;
     (trinkets.get(ids[0]) || readLetterBtn).focus({ preventScroll: true });
@@ -406,7 +498,6 @@ async function hangCurrent() {
   }
 
   if (!state.hung.includes(id)) state.hung.push(id);
-  state.hung = ids.filter((itemId) => state.hung.includes(itemId));
   saveState();
   const count = state.hung.length;
   const finished = count === ids.length;
@@ -637,7 +728,7 @@ function onSwipeUp(e) {
     if (swipe.step >= SONG_SWIPES.length) {
       swipe.step = 0;
       swipe.lastAt = 0;
-      toggleSong();
+      toggleMusicBox();
     }
   } else {
     swipe.step = dir === SONG_SWIPES[0] ? 1 : 0;
@@ -774,6 +865,465 @@ function onMotionChange(event) {
   world?.setReducedMotion(reducedMotion);
 }
 
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function setDrum(el, value) {
+  const v = String(value);
+  const span = el.querySelector('span');
+  if (span.textContent !== v) span.textContent = v;
+}
+
+function updateCounter(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  setDrum(drumMinTen, Math.floor(m / 10) % 10);
+  setDrum(drumMinOne, m % 10);
+  setDrum(drumSecTen, Math.floor(r / 10));
+  setDrum(drumSecOne, r % 10);
+}
+
+function setBoxStatus(text) {
+  musicboxStatus.textContent = text || '';
+}
+
+function angleFromEvent(event) {
+  const rect = musicboxCrank.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  return Math.atan2(event.clientY - cy, event.clientX - cx);
+}
+
+function openSecretCard() {
+  secretKicker.textContent = gift.secretKicker;
+  secretTitle.replaceChildren(document.createTextNode(gift.secretTitleTop + ' '), Object.assign(document.createElement('em'), { textContent: gift.secretTitleEm }));
+  secretBody.replaceChildren(...gift.secretPostcard.map((text) => {
+    const p = document.createElement('p');
+    p.textContent = text;
+    return p;
+  }));
+  secretSign.textContent = gift.secretPromise;
+  secretPs.textContent = gift.secretSignoff;
+  if (typeof secretCard.showModal === 'function') {
+    if (!secretCard.open) secretCard.showModal();
+  } else {
+    secretCard.setAttribute('open', '');
+  }
+}
+
+function closeSecretCard() {
+  if (secretCard.open) secretCard.close();
+}
+
+function onSecretClosed() {
+  state.boxDone = true;
+  state.secretSeen = true;
+  saveState();
+  updateCompletionUi();
+  showToast(gift.boxComplete, false, 2800);
+}
+
+function syncBoxUi(pos) {
+  musicboxCrankArm.style.transform = `rotate(${boxAngle}rad)`;
+  updateCounter(pos || 0);
+}
+
+function updateShowcase(speed, dir) {
+  if (!world || !world.setShowcase) return;
+  const order = state.hung.slice();
+  world.setShowcase(order, boxOpen && order.length > 0 && speed > 0.01, speed, dir);
+}
+
+async function enterMusicBox() {
+  if (boxBusy || boxOpen) return;
+  boxBusy = true;
+  try {
+    if (!soundOn) {
+      await toggleSound();
+    }
+    if (!soundOn || !music.ctx) {
+      showToast(gift.boxNeedSound, true, 2600);
+      return;
+    }
+    const info = await music.enterMusicBox(songUrl);
+    if (!info) {
+      showToast(gift.boxError, true, 2600);
+      return;
+    }
+    if (song) {
+      try { song.pause(); } catch {}
+    }
+    safely(() => music.setHoldDuck(true));
+    boxOpen = true;
+    boxAngle = 0;
+    boxLastAngle = 0;
+    boxAccum = 0;
+    boxAuto = 0;
+    boxLastTick = performance.now();
+    body.classList.add('mode-musicbox');
+    musicboxEl.classList.add('is-open');
+    musicboxEl.setAttribute('aria-hidden', 'false');
+    musicboxHint.textContent = gift.boxHint + ' ' + gift.boxTurnHint;
+    setBoxStatus('');
+    syncBoxUi(0);
+    world?.setMode('musicbox');
+    updateShowcase(0, 0);
+    showToast(gift.boxOpened, false, 2200);
+  } catch (error) {
+    showToast(gift.boxError, true, 2600);
+  } finally {
+    boxBusy = false;
+  }
+}
+
+function exitMusicBox(silent) {
+  if (!boxOpen) return;
+  boxOpen = false;
+  boxDragging = false;
+  boxPointerId = null;
+  boxAuto = 0;
+  musicboxEl.classList.remove('is-open');
+  musicboxEl.setAttribute('aria-hidden', 'true');
+  body.classList.remove('mode-musicbox');
+  safely(() => music.exitMusicBox());
+  safely(() => music.setHoldDuck(false));
+  updateShowcase(0, 1);
+  world?.setMode(entered ? 'explore' : 'landing');
+  if (!silent) showToast(gift.boxClosed, false, 2000);
+}
+
+function completeMusicBox() {
+  setBoxStatus(gift.boxComplete);
+  state.boxDone = true;
+  saveState();
+  updateCompletionUi();
+  window.setTimeout(() => {
+    if (!boxOpen) return;
+    openSecretCard();
+  }, 450);
+}
+
+function handleMusicBoxDelta(deltaRevs, dt) {
+  if (!boxOpen || !music.mb) return;
+  if (deltaRevs === 0) {
+    safely(() => music.musicBoxTick(0, dt));
+    return;
+  }
+  boxAngle += deltaRevs * Math.PI * 2;
+  const result = music.musicBoxTick(deltaRevs, dt);
+  if (result && Math.abs(deltaRevs) > 0.0005) {
+    boxAccum += Math.abs(deltaRevs);
+    const step = 0.08;
+    while (boxAccum >= step) {
+      boxAccum -= step;
+      safely(() => music.ratchet(Math.abs(deltaRevs) / Math.max(dt, 0.016), Math.sign(deltaRevs) || 1));
+      if (navigator.vibrate) {
+        try { navigator.vibrate(4); } catch {}
+      }
+    }
+  }
+  syncBoxUi(result ? result.pos : music.mb.pos);
+  const speed = result ? result.speed : 0;
+  const dir = result && result.dir ? result.dir : (deltaRevs < 0 ? -1 : 1);
+  updateShowcase(speed, dir);
+  if (result && result.complete) {
+    completeMusicBox();
+  }
+}
+
+function tickMusicBox(now) {
+  if (boxOpen) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - boxLastTick) / 1000));
+    boxLastTick = now;
+    let delta = 0;
+    if (boxAuto !== 0 && !boxDragging) {
+      delta = boxAuto * dt;
+    }
+    if (delta !== 0 || boxDragging) {
+      handleMusicBoxDelta(delta, dt);
+    } else {
+      try { music.musicBoxTick(0, dt); } catch {}
+      updateShowcase(0, 0);
+    }
+  } else {
+    boxLastTick = now;
+  }
+  window.requestAnimationFrame(tickMusicBox);
+}
+
+function onCrankPointerDown(event) {
+  if (!boxOpen) return;
+  boxDragging = true;
+  boxPointerId = event.pointerId;
+  boxLastAngle = angleFromEvent(event);
+  musicboxCrank.setPointerCapture(event.pointerId);
+  event.preventDefault();
+}
+
+function onCrankPointerMove(event) {
+  if (!boxOpen || !boxDragging || event.pointerId !== boxPointerId) return;
+  const a = angleFromEvent(event);
+  let diff = a - boxLastAngle;
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  boxLastAngle = a;
+  const deltaRevs = diff / (Math.PI * 2);
+  handleMusicBoxDelta(deltaRevs, Math.max(0.016, (performance.now() - boxLastTick) / 1000));
+  boxLastTick = performance.now();
+  event.preventDefault();
+}
+
+function onCrankPointerUp(event) {
+  if (event.pointerId !== boxPointerId) return;
+  boxDragging = false;
+  boxPointerId = null;
+}
+
+function toggleMusicBox() {
+  if (boxOpen) {
+    exitMusicBox(false);
+    return;
+  }
+  enterMusicBox();
+}
+
+
+function shelfItems() {
+  const base = ids.map((id) => {
+    const it = itemById.get(id);
+    return { id, name: it ? it.title : id, icon: id, available: isHung(id) };
+  });
+  base.push({ id: 'snowglobe', name: gift.bonusNotes.snowglobe.title, icon: 'snowflake', available: allHung() });
+  base.push({ id: 'musicbox', name: gift.bonusNotes.musicbox.title, icon: 'gift', available: Boolean(state.boxDone) });
+  return base;
+}
+
+function shelfPlaced() {
+  const available = new Set(shelfItems().filter((x) => x.available).map((x) => x.id));
+  const placed = Array.isArray(state.shelfPlaced) ? state.shelfPlaced.filter((id) => available.has(id)) : [];
+  return Array.from(new Set(placed));
+}
+
+function setShelfPlaced(next) {
+  state.shelfPlaced = Array.from(new Set(next));
+  saveState();
+  if (shelf) shelf.setPlaced(shelfPlaced(), true);
+  renderShelfHotbar();
+  renderShelfStatus();
+}
+
+function renderShelfStatus() {
+  const itemsAll = shelfItems();
+  const placed = shelfPlaced();
+  const availableCount = itemsAll.filter((x) => x.available).length;
+  shelfKickerEl.textContent = gift.shelfKicker;
+  shelfTitleEl.textContent = gift.shelfTitle;
+  shelfStatus.textContent = gift.shelfStatus(placed.length, availableCount);
+  if (availableCount === 0) {
+    shelfHint.textContent = gift.shelfEmpty;
+  } else if (placed.length === 0) {
+    shelfHint.textContent = gift.shelfHint;
+  } else if (placed.length === availableCount) {
+    shelfHint.textContent = gift.shelfAllPlaced;
+  } else {
+    shelfHint.textContent = gift.shelfHintPlaced;
+  }
+}
+
+function renderShelfHotbar() {
+  const placed = new Set(shelfPlaced());
+  const nodes = shelfItems().map((item) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shelf__item' + (placed.has(item.id) ? ' is-placed' : '');
+    btn.disabled = !item.available;
+    btn.dataset.id = item.id;
+    const iconEl = document.createElement('span');
+    iconEl.className = 'shelf__item-icon';
+    iconEl.innerHTML = icon(item.icon) || icon('star');
+    const name = document.createElement('span');
+    name.className = 'shelf__item-name';
+    name.textContent = item.name;
+    btn.append(iconEl, name);
+    btn.addEventListener('click', () => {
+      if (!item.available) {
+        showToast(gift.shelfMissing, true, 2200);
+        return;
+      }
+      const next = new Set(shelfPlaced());
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      setShelfPlaced(Array.from(next));
+    });
+    return btn;
+  });
+  shelfHotbar.replaceChildren(...nodes);
+}
+
+function ensureShelf() {
+  if (shelf) return shelf;
+  shelf = createShelf(shelfCanvas, {
+    onPick: (id) => {
+      if (!id) return;
+      if (id === 'snowglobe' || id === 'musicbox') {
+        const note = gift.bonusNotes[id];
+        if (!note) return;
+        current = { id, mode: 'shelf' };
+        tagKicker.textContent = note.kicker;
+        tagTitle.textContent = note.title;
+        tagText.textContent = note.text;
+        tagText.scrollTop = 0;
+        tagMark.style.setProperty('--mark-color', '#d8b06a');
+        tagMark.innerHTML = icon(id === 'snowglobe' ? 'snowflake' : 'gift');
+        tagAction.hidden = true;
+        tag.classList.add('is-visible');
+        tag.setAttribute('aria-hidden', 'false');
+        return;
+      }
+      const item = itemById.get(id);
+      if (!item) return;
+      current = { id, mode: 'shelf' };
+      tagKicker.textContent = `wish ${WORDS[indexById.get(id)]} of seven`;
+      tagTitle.textContent = item.title;
+      tagText.textContent = item.wish;
+      tagText.scrollTop = 0;
+      tagMark.style.setProperty('--mark-color', item.color);
+      tagMark.innerHTML = icon(item.id);
+      tagAction.hidden = true;
+      tag.classList.add('is-visible');
+      tag.setAttribute('aria-hidden', 'false');
+    },
+  });
+  shelf.setOrder(ids.concat(['snowglobe', 'musicbox']));
+  return shelf;
+}
+
+function openShelf() {
+  if (!canOpenShelf()) {
+    showToast(gift.boxHint, true, 2200);
+    return;
+  }
+  ensureShelf();
+  renderShelfHotbar();
+  renderShelfStatus();
+  shelf.setPlaced(shelfPlaced(), false);
+  shelfDialog.classList.add('is-open');
+  shelfDialog.setAttribute('aria-hidden', 'false');
+  shelf.start();
+  shelf.refresh();
+}
+
+function closeShelf() {
+  shelfDialog.classList.remove('is-open');
+  shelfDialog.setAttribute('aria-hidden', 'true');
+  if (shelf) shelf.stop();
+}
+
+async function saveShelfImage() {
+  if (!shelf) return;
+  try {
+    const blob = await shelf.capture();
+    if (!blob) throw new Error('no blob');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'our-little-shelf.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(gift.shelfSaved, false, 2200);
+  } catch (error) {
+    showToast(gift.shelfSaveFailed, true, 2600);
+  }
+}
+
+function setFilmMode(mode) {
+  filmMode = mode;
+  filmSongOwn.classList.toggle('is-selected', mode === 'song');
+  filmSongLullaby.classList.toggle('is-selected', mode === 'lullaby');
+}
+
+function setFilmStatus(text) {
+  filmStatus.textContent = text;
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function startFilmExport() {
+  if (filmBusy) return;
+  if (!state.hung.length) {
+    setFilmStatus(gift.film.missing);
+    return;
+  }
+  filmBusy = true;
+  filmMake.disabled = true;
+  filmClose.disabled = true;
+  setFilmMode(filmMode);
+  setFilmStatus(gift.film.recording);
+  try {
+    if (music.ctx && music.ctx.state === 'suspended') {
+      try { await music.ctx.resume(); } catch {}
+    }
+    const result = await makeFilm({
+      order: state.hung.slice(),
+      mode: filmMode,
+      songUrl: songUrl,
+      music,
+    });
+    const ext = result.mimeType.includes('mp4') ? 'mp4' : 'webm';
+    downloadBlob(result.blob, `${gift.film.filmName}.${ext}`);
+    setFilmStatus(gift.film.done);
+  } catch (error) {
+    setFilmStatus(gift.film.failed);
+  } finally {
+    filmBusy = false;
+    filmMake.disabled = false;
+    filmClose.disabled = false;
+  }
+}
+
+function openFilm(autoStart = true) {
+  if (filmBusy) return;
+  filmKicker.textContent = gift.film.kicker;
+  filmTitle.textContent = gift.film.title;
+  filmLead.textContent = gift.film.lead;
+  filmSongOwnName.textContent = gift.film.songOwn;
+  filmSongOwnSub.textContent = gift.film.songOwnSub;
+  filmSongLullabyName.textContent = gift.film.songLullaby;
+  filmSongLullabySub.textContent = gift.film.songLullabySub;
+  filmMake.textContent = gift.film.start;
+  setFilmMode(filmMode || 'song');
+  setFilmStatus(state.hung.length ? gift.film.ready : gift.film.missing);
+  if (typeof filmDialog.showModal === 'function') {
+    if (!filmDialog.open) filmDialog.showModal();
+  } else {
+    filmDialog.setAttribute('open', '');
+  }
+  if (autoStart && state.hung.length) {
+    startFilmExport();
+  }
+}
+
+function closeFilm() {
+  if (filmBusy) return;
+  if (filmDialog.open) filmDialog.close();
+}
+
 buildStatic();
 buildAmbientSnow();
 buildGarland();
@@ -786,6 +1336,26 @@ tagAction.addEventListener('click', hangCurrent);
 soundToggle.addEventListener('click', toggleSound);
 shakeBtn.addEventListener('click', shakeWorld);
 hideAgainBtn.addEventListener('click', hideGiftsAgain);
+openShelfBtn.addEventListener('click', openShelf);
+openFilmBtn.addEventListener('click', () => openFilm(true));
+musicboxClose.addEventListener('click', () => exitMusicBox(false));
+musicboxCrank.addEventListener('pointerdown', onCrankPointerDown);
+musicboxCrank.addEventListener('pointermove', onCrankPointerMove);
+musicboxCrank.addEventListener('pointerup', onCrankPointerUp);
+musicboxCrank.addEventListener('pointercancel', onCrankPointerUp);
+secretClose.addEventListener('click', closeSecretCard);
+secretKeep.addEventListener('click', closeSecretCard);
+secretCard.addEventListener('close', onSecretClosed);
+shelfClose.addEventListener('click', closeShelf);
+shelfPlaceAll.addEventListener('click', () => setShelfPlaced(shelfItems().filter((x) => x.available).map((x) => x.id)));
+shelfClearBtn.addEventListener('click', () => setShelfPlaced([]));
+shelfSaveBtn.addEventListener('click', saveShelfImage);
+filmClose.addEventListener('click', closeFilm);
+filmMake.addEventListener('click', startFilmExport);
+filmSongOwn.addEventListener('click', () => { if (!filmBusy) setFilmMode('song'); });
+filmSongLullaby.addEventListener('click', () => { if (!filmBusy) setFilmMode('lullaby'); });
+filmDialog.addEventListener('cancel', (e) => { if (filmBusy) e.preventDefault(); });
+filmDialog.addEventListener('click', (e) => { if (e.target === filmDialog && !filmBusy) closeFilm(); });
 canvas.addEventListener('pointerdown', onSwipeDown);
 readLetterBtn.addEventListener('click', () => {
   if (!allHung() || pendingFinale || hangLock || letter.open) return;
@@ -801,7 +1371,33 @@ letter.addEventListener('click', (event) => {
 canvas.addEventListener('pointerdown', hideHint);
 
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowRight' && boxOpen) {
+    boxAuto = 1.1;
+    event.preventDefault();
+    return;
+  }
+  if (event.key === 'ArrowLeft' && boxOpen) {
+    boxAuto = -1.1;
+    event.preventDefault();
+    return;
+  }
   if (event.key !== 'Escape') return;
+  if (filmDialog.open) {
+    if (!filmBusy) closeFilm();
+    return;
+  }
+  if (shelfDialog.open) {
+    closeShelf();
+    return;
+  }
+  if (secretCard.open) {
+    closeSecretCard();
+    return;
+  }
+  if (boxOpen) {
+    exitMusicBox(false);
+    return;
+  }
   if (letter.open) {
     if (typeof letter.showModal !== 'function') {
       event.preventDefault();
@@ -817,11 +1413,19 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+window.addEventListener('keyup', (event) => {
+  if ((event.key === 'ArrowRight' && boxAuto > 0) || (event.key === 'ArrowLeft' && boxAuto < 0)) {
+    boxAuto = 0;
+  }
+});
+
 if (typeof motionQuery.addEventListener === 'function') {
   motionQuery.addEventListener('change', onMotionChange);
 } else if (typeof motionQuery.addListener === 'function') {
   motionQuery.addListener(onMotionChange);
 }
+
+requestAnimationFrame(tickMusicBox);
 
 try {
   world = createWorld(canvas, {

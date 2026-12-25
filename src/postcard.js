@@ -389,7 +389,7 @@ function drawScenePanel(ctx, snapshot) {
   ctx.fillText(`for ${gift.name}, always`, 754, 1070);
 }
 
-function drawPaper(ctx) {
+function drawPaper(ctx, copy, compactTitle) {
   const x = 818;
   const y = 62;
   const w = 720;
@@ -439,22 +439,22 @@ function drawPaper(ctx) {
 
   ctx.fillStyle = '#5d6b64';
   ctx.font = `600 20px ${SANS}`;
-  ctx.fillText(gift.letterKicker, left, y + 74);
+  ctx.fillText(copy.kicker, left, y + 74);
 
   ctx.fillStyle = '#1b2a25';
-  ctx.font = `450 58px ${SERIF}`;
-  ctx.fillText(gift.letterTitleTop, left, y + 140);
+  ctx.font = `450 ${compactTitle ? 52 : 58}px ${SERIF}`;
+  ctx.fillText(copy.titleTop, left, y + 140);
   ctx.fillStyle = '#8c2a2a';
-  ctx.font = `italic 400 58px ${SERIF}`;
-  ctx.fillText(gift.letterTitleEm, left, y + 200);
+  ctx.font = `italic 400 ${compactTitle ? 52 : 58}px ${SERIF}`;
+  ctx.fillText(copy.titleEm, left, y + 200);
 
   let cursorY = y + 272;
-  gift.postcard.forEach((paragraph, i) => {
-    cursorY = drawParagraph(ctx, paragraph, left, cursorY, maxW, `400 27px ${SERIF}`, 39, '#2a3933', i === gift.postcard.length - 1 ? 24 : 14);
+  copy.paragraphs.forEach((paragraph, i) => {
+    cursorY = drawParagraph(ctx, paragraph, left, cursorY, maxW, `400 27px ${SERIF}`, 39, '#2a3933', i === copy.paragraphs.length - 1 ? 24 : 14);
   });
 
-  cursorY = drawParagraph(ctx, gift.promise, left, cursorY + 4, maxW, `italic 450 32px ${SERIF}`, 42, '#8c2a2a', 10);
-  drawParagraph(ctx, gift.signoff, left, cursorY + 2, maxW, `italic 400 24px ${SERIF}`, 33, '#1b2a25', 0);
+  cursorY = drawParagraph(ctx, copy.promise, left, cursorY + 4, maxW, `italic 450 32px ${SERIF}`, 42, '#8c2a2a', 10);
+  drawParagraph(ctx, copy.signoff, left, cursorY + 2, maxW, `italic 400 24px ${SERIF}`, 33, '#1b2a25', 0);
 
   ctx.strokeStyle = 'rgba(85, 68, 44, 0.18)';
   ctx.lineWidth = 1;
@@ -498,7 +498,25 @@ function drawPaper(ctx) {
   });
 }
 
-export async function makePostcard(snapshot) {
+export async function makePostcard(snapshot, variant = 'letter') {
+  const secret = variant === 'secret';
+  const copy = secret
+    ? {
+        kicker: gift.secretKicker,
+        titleTop: gift.secretTitleTop,
+        titleEm: gift.secretTitleEm,
+        paragraphs: gift.secretPostcard,
+        promise: gift.secretPromise,
+        signoff: gift.secretSignoff,
+      }
+    : {
+        kicker: gift.letterKicker,
+        titleTop: gift.letterTitleTop,
+        titleEm: gift.letterTitleEm,
+        paragraphs: gift.postcard,
+        promise: gift.promise,
+        signoff: gift.signoff,
+      };
   if (document.fonts && document.fonts.load) {
     const loads = [
       `400 27px ${SERIF}`,
@@ -506,6 +524,8 @@ export async function makePostcard(snapshot) {
       `italic 400 24px ${SERIF}`,
       `450 58px ${SERIF}`,
       `italic 400 58px ${SERIF}`,
+      `450 52px ${SERIF}`,
+      `italic 400 52px ${SERIF}`,
       `600 20px ${SANS}`,
       `600 18px ${SANS}`,
       `600 17px ${SANS}`,
@@ -518,6 +538,6 @@ export async function makePostcard(snapshot) {
   const ctx = canvas.getContext('2d');
   drawBackdrop(ctx);
   drawScenePanel(ctx, snapshot);
-  drawPaper(ctx);
+  drawPaper(ctx, copy, secret);
   return canvas;
 }
