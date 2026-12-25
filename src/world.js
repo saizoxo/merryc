@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createWishModel } from './models.js';
+import { createWishModel, createBonusModel } from './models.js';
 
 const TAU = Math.PI * 2;
 const FOV = 30;
@@ -258,6 +258,11 @@ export function createWorld(canvas, handlers = {}) {
   scene.add(root);
   const orbit = new THREE.Group();
   root.add(orbit);
+
+  const musicboxG = createBonusModel('musicbox');
+  musicboxG.position.set(0, groundHeight(0, 0) + 0.34, -2.1);
+  musicboxG.visible = false;
+  scene.add(musicboxG);
 
   const glowTexture = softTexture(128, [
     [0, 'rgba(255,255,255,1)'],
@@ -1638,7 +1643,7 @@ export function createWorld(canvas, handlers = {}) {
     clearShowcase();
     showcase.orderKey = key;
     (order || []).forEach((id, index) => {
-      if (!WISH_META[id]) return;
+      if (!ITEM_IDS.includes(id)) return;
       const model = createWishModel(id);
       model.scale.setScalar(1.05);
       model.position.set(0, -2, 0);
@@ -1652,7 +1657,7 @@ export function createWorld(canvas, handlers = {}) {
   function setShowcase(order, active, speed, dir) {
     ensureShowcase(order);
     showcase.active = Boolean(active && showcase.items.length);
-    showcase.speed = Math.max(0, Math.min(2, Number(speed) || 0));
+    showcase.speed = Math.max(0.05, Math.min(2, Number(speed) || 0));
     if (dir) showcase.dir = dir < 0 ? -1 : 1;
   }
 
@@ -1660,30 +1665,46 @@ export function createWorld(canvas, handlers = {}) {
     const targetVis = showcase.active ? 1 : 0;
     const k = targetVis > showcase.visibility ? 1 - Math.exp(-dt * 2.8) : 1 - Math.exp(-dt * 2.2);
     showcase.visibility += (targetVis - showcase.visibility) * k;
-    if (showcase.visibility < 0.01 && !showcase.active) {
-      showcase.group.visible = false;
-      showcase.items.forEach((m) => { m.visible = false; });
-      return;
-    }
-    showcase.group.visible = true;
+    const active = showcase.active && showcase.visibility > 0.01;
     const n = showcase.items.length || 1;
     const radius = 1.35;
     const yBase = 3.45;
-    const speed = showcase.active ? (0.12 + showcase.speed * 0.9) : 0.06;
-    showcase.phase += dt * speed * showcase.dir;
+    const speed = 0.12 + showcase.speed * 0.9;
+    if (active) showcase.phase += dt * speed * showcase.dir;
+    const follow = active ? 1 : 1 - Math.exp(-dt * 2.4);
     showcase.items.forEach((m, i) => {
       const t = (i / n) * Math.PI * 2 + showcase.phase;
-      const appear = Math.max(0, Math.min(1, showcase.visibility * 1.2 - (i / n) * 0.18));
-      const ease = appear * appear * (3 - 2 * appear);
-      const x = Math.cos(t) * radius;
-      const z = Math.sin(t) * radius * 0.55;
-      const y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.5;
-      m.visible = ease > 0.01;
-      m.position.set(x, y, z);
-      m.rotation.y = -t + Math.PI / 2;
-      m.rotation.x = Math.sin(t + i) * 0.06;
-      const s = 1.02 * (0.75 + ease * 0.25);
-      m.scale.setScalar(s);
+      let x; let y; let z; let rotY; let rotX; let s;
+      if (active) {
+        const appear = Math.max(0, Math.min(1, showcase.visibility * 1.2 - (i / n) * 0.18));
+        const ease = appear * appear * (3 - 2 * appear);
+        x = Math.cos(t) * radius;
+        z = Math.sin(t) * radius * 0.55;
+        y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.5;
+        rotY = -t + Math.PI / 2;
+        rotX = Math.sin(t + i) * 0.06;
+        s = 1.02 * (0.75 + ease * 0.25);
+      } else {
+        x = 0;
+        y = -2;
+        z = 0;
+        rotY = 0;
+        rotX = 0;
+        s = 1;
+      }
+      if (active) {
+        m.position.set(x, y, z);
+        m.rotation.y = rotY;
+        m.rotation.x = rotX;
+      } else {
+        m.position.x += (x - m.position.x) * follow;
+        m.position.y += (y - m.position.y) * follow;
+        m.position.z += (z - m.position.z) * follow;
+        m.rotation.y += (rotY - m.rotation.y) * follow;
+        m.rotation.x += (rotX - m.rotation.x) * follow;
+      }
+      m.scale.setScalar(s + (m.scale.x - s) * follow);
+      m.visible = true;
       if (m.userData.flameOuter) {
         const f = 0.85 + Math.sin(performance.now() * 0.006 + i) * 0.08;
         m.userData.flameOuter.scale.setScalar(f);
@@ -1701,19 +1722,16 @@ export function createWorld(canvas, handlers = {}) {
     if (compact) {
       if (mode === 'landing') b = { cx: 0.73, cy: 0.5, aw: 0.46, ah: 0.9 };
       else if (mode === 'finale') b = { cx: 0.24, cy: 0.5, aw: 0.4, ah: 0.86 };
-      else if (mode === 'musicbox') b = { cx: 0.74, cy: 0.2, aw: 0.36, ah: 0.32 };
       else if (noteOpen) b = { cx: 0.27, cy: 0.5, aw: 0.38, ah: 0.8 };
       else b = { cx: 0.5, cy: 0.52, aw: 0.56, ah: 0.78 };
     } else if (mobile) {
       if (mode === 'landing') b = { cx: 0.5, cy: 0.675, aw: 0.9, ah: 0.41 };
       else if (mode === 'finale') b = { cx: 0.5, cy: 0.235, aw: 0.72, ah: 0.35 };
-      else if (mode === 'musicbox') b = { cx: 0.7, cy: 0.16, aw: 0.5, ah: 0.26 };
       else if (noteOpen) b = { cx: 0.5, cy: 0.235, aw: 0.8, ah: 0.34 };
       else b = { cx: 0.5, cy: 0.45, aw: 0.97, ah: 0.62 };
     } else {
       if (mode === 'landing') b = { cx: 0.71, cy: 0.51, aw: 0.46, ah: 0.86 };
       else if (mode === 'finale') b = { cx: 0.32, cy: 0.5, aw: 0.52, ah: 0.84 };
-      else if (mode === 'musicbox') b = { cx: 0.78, cy: 0.44, aw: 0.3, ah: 0.56 };
       else if (noteOpen) b = { cx: 0.345, cy: 0.5, aw: 0.5, ah: 0.72 };
       else b = { cx: 0.5, cy: 0.49, aw: 0.62, ah: 0.74 };
     }
@@ -1896,6 +1914,7 @@ export function createWorld(canvas, handlers = {}) {
   function setMode(next) {
     mode = next;
     autoSpin = 0;
+    musicboxG.visible = next === 'musicbox';
     if (mode !== 'explore') {
       pointer = null;
       dragging = false;

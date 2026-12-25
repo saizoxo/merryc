@@ -936,7 +936,7 @@ function syncBoxUi(pos) {
 function updateShowcase(speed, dir) {
   if (!world || !world.setShowcase) return;
   const order = state.hung.slice();
-  world.setShowcase(order, boxOpen && order.length > 0 && speed > 0.01, speed, dir);
+  world.setShowcase(order, boxOpen && order.length > 0, speed, dir);
 }
 
 async function enterMusicBox() {
@@ -955,6 +955,9 @@ async function enterMusicBox() {
       showToast(gift.boxError, true, 2600);
       return;
     }
+    safely(() => {
+      if (music.mb) music.mbStartSource(0, false, 1);
+    });
     if (song) {
       try { song.pause(); } catch {}
     }
@@ -972,7 +975,7 @@ async function enterMusicBox() {
     setBoxStatus('');
     syncBoxUi(0);
     world?.setMode('musicbox');
-    updateShowcase(0, 0);
+    updateShowcase(0, 1);
     showToast(gift.boxOpened, false, 2200);
   } catch (error) {
     showToast(gift.boxError, true, 2600);
@@ -1010,10 +1013,7 @@ function completeMusicBox() {
 
 function handleMusicBoxDelta(deltaRevs, dt) {
   if (!boxOpen || !music.mb) return;
-  if (deltaRevs === 0) {
-    safely(() => music.musicBoxTick(0, dt));
-    return;
-  }
+  if (deltaRevs === 0) return;
   boxAngle += deltaRevs * Math.PI * 2;
   const result = music.musicBoxTick(deltaRevs, dt);
   if (result && Math.abs(deltaRevs) > 0.0005) {
@@ -1047,8 +1047,7 @@ function tickMusicBox(now) {
     if (delta !== 0 || boxDragging) {
       handleMusicBoxDelta(delta, dt);
     } else {
-      try { music.musicBoxTick(0, dt); } catch {}
-      updateShowcase(0, 0);
+      updateShowcase(0, 1);
     }
   } else {
     boxLastTick = now;
@@ -1386,7 +1385,7 @@ window.addEventListener('keydown', (event) => {
     if (!filmBusy) closeFilm();
     return;
   }
-  if (shelfDialog.open) {
+  if (shelfDialog.classList.contains('is-open')) {
     closeShelf();
     return;
   }

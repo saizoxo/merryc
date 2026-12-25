@@ -150,7 +150,7 @@ export function createWishModel(id) {
     makeMesh(g, geo, heartMat, 0, 0, 0, { cast: false, receive: false });
   } else if (id === 'bell') {
     const profile = [
-      [0.002, -0.205], [0.17, -0.205], [0.196, -0.19], [0.182, -0.164], [0.148, -0.136],
+      [0.002, -0.205], [0.24, -0.205], [0.196, -0.19], [0.182, -0.164], [0.148, -0.136],
       [0.122, -0.072], [0.099, 0.02], [0.082, 0.1], [0.062, 0.16], [0.038, 0.195], [0.018, 0.214],
     ].map(([r, y]) => new THREE.Vector2(r, y));
     const geo = new THREE.LatheGeometry(profile, 24);
@@ -159,9 +159,9 @@ export function createWishModel(id) {
     makeMesh(g, new THREE.SphereGeometry(0.032, 10, 8), bellMat, 0, 0.228, 0, { cast: false });
     makeMesh(g, new THREE.TorusGeometry(0.034, 0.012, 8, 16), gold, 0, 0.268, 0, { cast: false });
   } else if (id === 'flame') {
-    makeMesh(g, new THREE.CylinderGeometry(0.15, 0.172, 0.056, 18), lanternMetal, 0, -0.2, 0, { cast: false });
-    makeMesh(g, new THREE.CylinderGeometry(0.106, 0.142, 0.034, 18), lanternMetal, 0, -0.156, 0, { cast: false });
-    makeMesh(g, new THREE.CylinderGeometry(0.078, 0.088, 0.032, 14), lanternMetal, 0, 0.14, 0, { cast: false });
+    makeMesh(g, new THREE.CylinderGeometry(0.19, 0.215, 0.056, 18), lanternMetal, 0, -0.2, 0, { cast: false });
+    makeMesh(g, new THREE.CylinderGeometry(0.12, 0.15, 0.034, 18), lanternMetal, 0, -0.156, 0, { cast: false });
+    makeMesh(g, new THREE.CylinderGeometry(0.1, 0.115, 0.032, 14), lanternMetal, 0, 0.14, 0, { cast: false });
     makeMesh(g, new THREE.CylinderGeometry(0.028, 0.058, 0.062, 12), lanternMetal, 0, 0.185, 0, { cast: false });
     makeMesh(g, new THREE.TorusGeometry(0.028, 0.011, 8, 16), lanternMetal, 0, 0.238, 0, { cast: false });
     const glass = makeMesh(g, new THREE.CylinderGeometry(0.076, 0.08, 0.3, 14, 1, true), lanternGlassMat, 0, -0.026, 0, { cast: false, receive: false });
