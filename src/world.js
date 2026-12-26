@@ -1699,7 +1699,8 @@ export function createWorld(canvas, handlers = {}) {
         y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.55;
         rotY = -t + Math.PI / 2 + (1 - ease) * -0.6;
         rotX = Math.sin(t + i) * 0.06;
-        s = 1.05 * (0.7 + ease * 0.3);
+        s = 1.05 * (0.15 + ease * 0.85);
+        m.visible = ease > 0.015;
       } else {
         x = 0;
         y = -2;
@@ -1713,7 +1714,6 @@ export function createWorld(canvas, handlers = {}) {
         m.rotation.y = rotY;
         m.rotation.x = rotX;
         m.scale.setScalar(s);
-        m.visible = true;
       } else {
         m.position.x += (x - m.position.x) * follow;
         m.position.y += (y - m.position.y) * follow;
