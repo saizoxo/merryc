@@ -260,9 +260,11 @@ export function createWorld(canvas, handlers = {}) {
   root.add(orbit);
 
   const musicboxG = createBonusModel('musicbox');
-  musicboxG.position.set(0, groundHeight(0, 0) + 0.34, -2.1);
+  musicboxG.position.set(0, 2, 4.6);
+  musicboxG.rotation.y = -0.58;
+  musicboxG.scale.setScalar(4.2);
   musicboxG.visible = false;
-  scene.add(musicboxG);
+  root.add(musicboxG);
 
   const glowTexture = softTexture(128, [
     [0, 'rgba(255,255,255,1)'],
@@ -1333,9 +1335,9 @@ export function createWorld(canvas, handlers = {}) {
   };
 
   const items = {};
-  const showcase = { group: new THREE.Group(), items: [], orderKey: '', active: false, phase: 0, dir: 1, speed: 0, visibility: 0 };
+  const showcase = { group: new THREE.Group(), items: [], orderKey: '', active: false, phase: 0, dir: 1, speed: 0, shownSpeed: 0, visibility: 0 };
   showcase.group.visible = false;
-  scene.add(showcase.group);
+  root.add(showcase.group);
   ITEM_IDS.forEach((id, i) => {
     const built = createCollectible(id);
     const meta = ITEM_META[id];
@@ -1362,6 +1364,10 @@ export function createWorld(canvas, handlers = {}) {
       hungAt: 0,
     };
   });
+
+  const lanternLight = new THREE.PointLight(0xffb45c, 0, 6.5, 2);
+  lanternLight.position.set(0, 0.02, 0.04);
+  items.flame.root.add(lanternLight);
 
   mergeRigidMeshes(foxHead);
   mergeRigidMeshes(foxTail);
@@ -1657,7 +1663,7 @@ export function createWorld(canvas, handlers = {}) {
   function setShowcase(order, active, speed, dir) {
     ensureShowcase(order);
     showcase.active = Boolean(active && showcase.items.length);
-    showcase.speed = Math.max(0.05, Math.min(2, Number(speed) || 0));
+    showcase.speed = Math.max(0, Math.min(2, Number(speed) || 0));
     if (dir) showcase.dir = dir < 0 ? -1 : 1;
   }
 
@@ -1665,25 +1671,35 @@ export function createWorld(canvas, handlers = {}) {
     const targetVis = showcase.active ? 1 : 0;
     const k = targetVis > showcase.visibility ? 1 - Math.exp(-dt * 2.8) : 1 - Math.exp(-dt * 2.2);
     showcase.visibility += (targetVis - showcase.visibility) * k;
+    const targetSpeed = showcase.active ? showcase.speed : 0;
+    const sk = targetSpeed > showcase.shownSpeed ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * 1.5);
+    showcase.shownSpeed += (targetSpeed - showcase.shownSpeed) * sk;
+    if (!showcase.active && showcase.visibility < 0.004) {
+      showcase.visibility = 0;
+      showcase.shownSpeed = 0;
+      showcase.group.visible = false;
+      return;
+    }
+    showcase.group.visible = showcase.visibility > 0.004;
     const active = showcase.active && showcase.visibility > 0.01;
     const n = showcase.items.length || 1;
     const radius = 1.35;
-    const yBase = 3.45;
-    const speed = 0.12 + showcase.speed * 0.9;
-    if (active) showcase.phase += dt * speed * showcase.dir;
+    const yBase = 4.5;
+    const zBase = 4.6;
+    if (active) showcase.phase += dt * showcase.shownSpeed * showcase.dir;
     const follow = active ? 1 : 1 - Math.exp(-dt * 2.4);
     showcase.items.forEach((m, i) => {
       const t = (i / n) * Math.PI * 2 + showcase.phase;
       let x; let y; let z; let rotY; let rotX; let s;
       if (active) {
-        const appear = Math.max(0, Math.min(1, showcase.visibility * 1.2 - (i / n) * 0.18));
+        const appear = Math.max(0, Math.min(1, (showcase.visibility - (i / n) * 0.42) / 0.58));
         const ease = appear * appear * (3 - 2 * appear);
         x = Math.cos(t) * radius;
-        z = Math.sin(t) * radius * 0.55;
-        y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.5;
-        rotY = -t + Math.PI / 2;
+        z = zBase + Math.sin(t) * radius * 0.55;
+        y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.55;
+        rotY = -t + Math.PI / 2 + (1 - ease) * -0.6;
         rotX = Math.sin(t + i) * 0.06;
-        s = 1.02 * (0.75 + ease * 0.25);
+        s = 1.05 * (0.7 + ease * 0.3);
       } else {
         x = 0;
         y = -2;
@@ -1696,15 +1712,18 @@ export function createWorld(canvas, handlers = {}) {
         m.position.set(x, y, z);
         m.rotation.y = rotY;
         m.rotation.x = rotX;
+        m.scale.setScalar(s);
+        m.visible = true;
       } else {
         m.position.x += (x - m.position.x) * follow;
         m.position.y += (y - m.position.y) * follow;
         m.position.z += (z - m.position.z) * follow;
         m.rotation.y += (rotY - m.rotation.y) * follow;
         m.rotation.x += (rotX - m.rotation.x) * follow;
+        m.scale.setScalar(s + (m.scale.x - s) * follow);
+        const remaining = Math.abs(m.position.x) + Math.abs(m.position.y + 2) + Math.abs(m.position.z) + Math.abs(m.rotation.y) + Math.abs(m.rotation.x);
+        m.visible = remaining > 0.06;
       }
-      m.scale.setScalar(s + (m.scale.x - s) * follow);
-      m.visible = true;
       if (m.userData.flameOuter) {
         const f = 0.85 + Math.sin(performance.now() * 0.006 + i) * 0.08;
         m.userData.flameOuter.scale.setScalar(f);
@@ -1911,6 +1930,11 @@ export function createWorld(canvas, handlers = {}) {
   }
   window.addEventListener('resize', onResize);
 
+  function setCrank(angle) {
+    const crank = musicboxG.userData.crank;
+    if (crank) crank.rotation.x = Number(angle) || 0;
+  }
+
   function setMode(next) {
     mode = next;
     autoSpin = 0;
@@ -2085,6 +2109,7 @@ export function createWorld(canvas, handlers = {}) {
     root.position.x = view.x + Math.sin(elapsed * 32) * 0.035 * shakeEnergy * motionScale;
     root.position.y = view.y + Math.cos(elapsed * 28) * 0.028 * shakeEnergy * motionScale;
     root.position.z = 0;
+    orbit.position.z = damp(orbit.position.z, mode === 'musicbox' ? -2.6 : 0, 2.6, dt);
     root.rotation.z = Math.sin(elapsed * 35) * 0.011 * shakeEnergy * motionScale;
     root.rotation.x = Math.sin(elapsed * 27 + 1.1) * 0.007 * shakeEnergy * motionScale;
     camera.position.set(0, 0, view.D);
@@ -2198,6 +2223,7 @@ export function createWorld(canvas, handlers = {}) {
     winGlowC.material.opacity = 0.33 + 0.03 * Math.sin(t * 3.1 + 1);
     winGlowB.material.opacity = 0.43 + 0.03 * Math.sin(t * 2.2 + 2);
     windowLight.intensity = 5.3 + 0.25 * Math.sin(t * 2.4) + shownProgress * 0.7;
+    lanternLight.intensity = items.flame.state === 'hung' ? 5.8 + Math.sin(t * 9.5) * 1.05 + Math.sin(t * 5.3) * 0.6 : 0;
 
     foxTail.rotation.y = Math.sin(t * 1.35) * 0.15 + Math.sin(t * 0.7) * 0.05;
     foxTail.rotation.z = Math.sin(t * 1.1 + 1) * 0.035;
@@ -2347,6 +2373,7 @@ export function createWorld(canvas, handlers = {}) {
     celebrate,
     snapshot,
     setShowcase,
+    setCrank,
     dispose,
   };
 }

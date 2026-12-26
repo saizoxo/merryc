@@ -134,6 +134,7 @@ let boxPointerId = null;
 let boxLastTick = 0;
 let boxAccum = 0;
 let boxAuto = 0;
+let boxCompleteSent = false;
 let filmMode = 'song';
 let filmBusy = false;
 let shelf = null;
@@ -925,11 +926,13 @@ function onSecretClosed() {
   state.secretSeen = true;
   saveState();
   updateCompletionUi();
+  if (boxOpen) exitMusicBox(true);
   showToast(gift.boxComplete, false, 2800);
 }
 
 function syncBoxUi(pos) {
   musicboxCrankArm.style.transform = `rotate(${boxAngle}rad)`;
+  world?.setCrank?.(boxAngle);
   updateCounter(pos || 0);
 }
 
@@ -967,6 +970,7 @@ async function enterMusicBox() {
     boxLastAngle = 0;
     boxAccum = 0;
     boxAuto = 0;
+    boxCompleteSent = false;
     boxLastTick = performance.now();
     body.classList.add('mode-musicbox');
     musicboxEl.classList.add('is-open');
@@ -1002,21 +1006,19 @@ function exitMusicBox(silent) {
 
 function completeMusicBox() {
   setBoxStatus(gift.boxComplete);
-  state.boxDone = true;
-  saveState();
-  updateCompletionUi();
   window.setTimeout(() => {
-    if (!boxOpen) return;
+    if (!boxOpen || !boxCompleteSent) return;
     openSecretCard();
   }, 450);
 }
 
-function handleMusicBoxDelta(deltaRevs, dt) {
+function handleMusicBoxDelta(deltaRevs, dt, quiet) {
   if (!boxOpen || !music.mb) return;
   if (deltaRevs === 0) return;
   boxAngle += deltaRevs * Math.PI * 2;
   const result = music.musicBoxTick(deltaRevs, dt);
-  if (result && Math.abs(deltaRevs) > 0.0005) {
+  if (result && !result.complete) boxCompleteSent = false;
+  if (result && Math.abs(deltaRevs) > 0.0005 && !quiet) {
     boxAccum += Math.abs(deltaRevs);
     const step = 0.08;
     while (boxAccum >= step) {
@@ -1031,7 +1033,8 @@ function handleMusicBoxDelta(deltaRevs, dt) {
   const speed = result ? result.speed : 0;
   const dir = result && result.dir ? result.dir : (deltaRevs < 0 ? -1 : 1);
   updateShowcase(speed, dir);
-  if (result && result.complete) {
+  if (result && result.complete && !boxCompleteSent) {
+    boxCompleteSent = true;
     completeMusicBox();
   }
 }
@@ -1040,13 +1043,12 @@ function tickMusicBox(now) {
   if (boxOpen) {
     const dt = Math.min(0.05, Math.max(0.001, (now - boxLastTick) / 1000));
     boxLastTick = now;
-    let delta = 0;
-    if (boxAuto !== 0 && !boxDragging) {
-      delta = boxAuto * dt;
-    }
-    if (delta !== 0 || boxDragging) {
-      handleMusicBoxDelta(delta, dt);
-    } else {
+    const mb = music.mb;
+    if (!boxDragging && boxAuto !== 0) {
+      handleMusicBoxDelta(boxAuto * dt, dt, false);
+    } else if (!boxDragging && mb && !mb.complete) {
+      handleMusicBoxDelta(dt, dt, true);
+    } else if (!boxDragging) {
       updateShowcase(0, 1);
     }
   } else {
@@ -1123,7 +1125,7 @@ function renderShelfStatus() {
   shelfKickerEl.textContent = gift.shelfKicker;
   shelfTitleEl.textContent = gift.shelfTitle;
   shelfStatus.textContent = gift.shelfStatus(placed.length, availableCount);
-  if (availableCount === 0) {
+  if (availableCount === 0 || (placed.length === 0 && availableCount < 9)) {
     shelfHint.textContent = gift.shelfEmpty;
   } else if (placed.length === 0) {
     shelfHint.textContent = gift.shelfHint;
@@ -1218,6 +1220,7 @@ function openShelf() {
 }
 
 function closeShelf() {
+  if (current && (!current.mode || current.mode === 'shelf')) closeTag({ restoreFocus: false });
   shelfDialog.classList.remove('is-open');
   shelfDialog.setAttribute('aria-hidden', 'true');
   if (shelf) shelf.stop();
@@ -1275,6 +1278,9 @@ async function startFilmExport() {
   setFilmMode(filmMode);
   setFilmStatus(gift.film.recording);
   try {
+    if (!music.ctx) {
+      try { await music.start(); } catch {}
+    }
     if (music.ctx && music.ctx.state === 'suspended') {
       try { await music.ctx.resume(); } catch {}
     }
@@ -1386,7 +1392,8 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (shelfDialog.classList.contains('is-open')) {
-    closeShelf();
+    if (current) closeTag();
+    else closeShelf();
     return;
   }
   if (secretCard.open) {
