@@ -107,6 +107,46 @@ const royalVelvet = new THREE.MeshStandardMaterial({
   emissive: 0x071722,
   emissiveIntensity: 0.3,
 });
+const boxGoldBright = new THREE.MeshStandardMaterial({
+  color: 0xffe08f,
+  metalness: 0.84,
+  roughness: 0.2,
+  emissive: 0xa2671a,
+  emissiveIntensity: 0.55,
+  envMapIntensity: 2.1,
+});
+const boxGoldMid = new THREE.MeshStandardMaterial({
+  color: 0xf4bd55,
+  metalness: 0.8,
+  roughness: 0.27,
+  emissive: 0x86520f,
+  emissiveIntensity: 0.5,
+  envMapIntensity: 1.9,
+});
+const boxGoldDeep = new THREE.MeshStandardMaterial({
+  color: 0xbe822c,
+  metalness: 0.76,
+  roughness: 0.35,
+  emissive: 0x523008,
+  emissiveIntensity: 0.44,
+  envMapIntensity: 1.5,
+});
+const boxRuby = new THREE.MeshStandardMaterial({
+  color: 0xc9303a,
+  metalness: 0.35,
+  roughness: 0.16,
+  emissive: 0x5f0d13,
+  emissiveIntensity: 0.6,
+  envMapIntensity: 1.9,
+});
+const boxIvory = new THREE.MeshStandardMaterial({
+  color: 0xfff1d2,
+  metalness: 0.1,
+  roughness: 0.28,
+  emissive: 0x3c2c12,
+  emissiveIntensity: 0.22,
+  envMapIntensity: 1.1,
+});
 
 export function makeMesh(parent, geometry, material, x = 0, y = 0, z = 0, opts = {}) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -212,38 +252,76 @@ export function createWishModel(id) {
   return g;
 }
 
-function makeDialTexture() {
+function makeDial() {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 112;
+  c.width = 512;
+  c.height = 160;
   const ctx = c.getContext('2d');
-  const paper = ctx.createLinearGradient(0, 0, 0, c.height);
-  paper.addColorStop(0, '#fffdf6');
-  paper.addColorStop(0.5, '#f4ecd9');
-  paper.addColorStop(1, '#e6d8bb');
-  ctx.fillStyle = paper;
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.strokeStyle = '#8f6a2c';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(6, 6, c.width - 12, c.height - 12);
-  ctx.strokeStyle = 'rgba(82, 54, 18, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(128, 14);
-  ctx.lineTo(128, 98);
-  ctx.stroke();
-  ctx.fillStyle = '#30241a';
-  ctx.textAlign = 'center';
-  ctx.font = '600 30px Georgia, serif';
-  ctx.fillText('00', 66, 76);
-  ctx.fillText('00', 190, 76);
-  ctx.font = '600 13px Georgia, serif';
-  ctx.fillStyle = '#7a5a2a';
-  ctx.fillText('MIN', 66, 30);
-  ctx.fillText('SEC', 190, 30);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  tex.anisotropy = 4;
+  let lastMin = '';
+  let lastSec = '';
+  function draw(minTxt, secTxt) {
+    if (minTxt === lastMin && secTxt === lastSec) return;
+    lastMin = minTxt;
+    lastSec = secTxt;
+    const w = c.width;
+    const h = c.height;
+    const paper = ctx.createLinearGradient(0, 0, 0, h);
+    paper.addColorStop(0, '#fffdf4');
+    paper.addColorStop(0.5, '#f7eed8');
+    paper.addColorStop(1, '#eadbb8');
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#b9883a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.strokeStyle = 'rgba(96, 60, 20, 0.4)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 18);
+    ctx.lineTo(w / 2, h - 18);
+    ctx.stroke();
+    ctx.fillStyle = '#8a5a20';
+    ctx.textAlign = 'center';
+    ctx.font = '700 24px Georgia, serif';
+    ctx.fillText('MIN', w * 0.25, 38);
+    ctx.fillText('SEC', w * 0.75, 38);
+    const windows = [[w * 0.25, minTxt], [w * 0.75, secTxt]];
+    for (const [cx, txt] of windows) {
+      ctx.fillStyle = '#fffdf6';
+      ctx.strokeStyle = 'rgba(122, 84, 30, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.fillRect(cx - 96, 50, 192, 92);
+      ctx.strokeRect(cx - 96, 50, 192, 92);
+      const roller = ctx.createLinearGradient(0, 50, 0, 142);
+      roller.addColorStop(0, 'rgba(120, 92, 48, 0.2)');
+      roller.addColorStop(0.22, 'rgba(255, 255, 255, 0)');
+      roller.addColorStop(0.78, 'rgba(255, 255, 255, 0)');
+      roller.addColorStop(1, 'rgba(120, 92, 48, 0.24)');
+      ctx.fillStyle = roller;
+      ctx.fillRect(cx - 96, 50, 192, 92);
+      ctx.fillStyle = '#2a1c10';
+      ctx.font = '700 72px Georgia, serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, cx, 98);
+      ctx.textBaseline = 'alphabetic';
+    }
+    ctx.fillStyle = '#b9883a';
+    for (const x of [w / 2 - 16, w / 2 + 16, 28, w - 28]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 76);
+      ctx.lineTo(x + 7, 84);
+      ctx.lineTo(x, 92);
+      ctx.lineTo(x - 7, 84);
+      ctx.closePath();
+      ctx.fill();
+    }
+    tex.needsUpdate = true;
+  }
+  draw('00', '00');
+  return { texture: tex, draw };
 }
 
 export function createBonusModel(kind) {
@@ -281,30 +359,82 @@ export function createBonusModel(kind) {
     }
     makeMesh(g, new THREE.TorusGeometry(0.09, 0.022, 8, 18), royalGold, 0.14, -0.3, 0.1, { rx: 0.4, ry: -0.3 });
   } else if (kind === 'musicbox') {
-    makeMesh(g, new THREE.BoxGeometry(0.68, 0.28, 0.42), royalRed, 0, -0.16, 0);
-    makeMesh(g, new THREE.BoxGeometry(0.72, 0.05, 0.46), royalGold, 0, -0.31, 0);
-    makeMesh(g, new THREE.BoxGeometry(0.7, 0.035, 0.44), royalGold, 0, -0.015, 0);
-    makeMesh(g, new THREE.SphereGeometry(0.3, 22, 12), royalRed, 0, 0.05, 0, { stretch: [1.06, 0.52, 0.68] });
-    for (const x of [-0.29, 0.29]) {
-      for (const z of [-0.18, 0.18]) {
-        makeMesh(g, new THREE.TorusGeometry(0.032, 0.014, 8, 14), royalGold, x, -0.01, z, { ry: Math.PI / 2 });
+    const goldB = boxGoldBright;
+    const goldM = boxGoldMid;
+    const goldD = boxGoldDeep;
+    for (const x of [-0.27, 0.27]) {
+      for (const z of [-0.16, 0.16]) {
+        makeMesh(g, new THREE.SphereGeometry(0.052, 12, 10), goldD, x, -0.356, z, { stretch: [1, 0.82, 1] });
+        makeMesh(g, new THREE.TorusGeometry(0.042, 0.011, 8, 14), goldB, x, -0.342, z, { rx: Math.PI / 2, cast: false });
       }
     }
-    makeMesh(g, new THREE.BoxGeometry(0.3, 0.125, 0.02), royalGold, 0, -0.16, 0.215);
-    makeMesh(g, new THREE.PlaneGeometry(0.25, 0.092), new THREE.MeshBasicMaterial({ map: makeDialTexture(), toneMapped: false }), 0, -0.16, 0.228, { cast: false });
-    makeMesh(g, new THREE.SphereGeometry(0.055, 12, 10), royalGold, 0, 0.23, 0);
-    makeMesh(g, new THREE.CylinderGeometry(0.03, 0.05, 0.1, 10), royalGold, 0, 0.3, 0);
-    makeMesh(g, new THREE.OctahedronGeometry(0.055, 0), royalGold, 0, 0.39, 0, { cast: false });
-    const crank = new THREE.Group();
-    crank.position.set(0.36, -0.15, 0);
-    makeMesh(crank, new THREE.CylinderGeometry(0.022, 0.022, 0.14, 10), royalGold, 0.06, 0, 0, { rz: Math.PI / 2 });
-    makeMesh(crank, new THREE.TorusGeometry(0.075, 0.02, 8, 18), royalGold, 0.14, -0.02, 0, { ry: Math.PI / 2 });
-    g.add(crank);
-    g.userData.crank = crank;
-    for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2;
-      makeMesh(g, new THREE.SphereGeometry(0.022, 8, 6), new THREE.MeshStandardMaterial({ color: 0xfff2c8, metalness: 0.4, roughness: 0.2, emissive: 0x8a6b2c, emissiveIntensity: 0.4 }), Math.cos(a) * 0.24, 0.135, Math.sin(a) * 0.34 + 0.02, { cast: false });
+    makeMesh(g, new THREE.BoxGeometry(0.84, 0.06, 0.56), goldB, 0, -0.312, 0);
+    makeMesh(g, new THREE.BoxGeometry(0.8, 0.022, 0.52), goldD, 0, -0.286, 0, { cast: false });
+    makeMesh(g, new THREE.BoxGeometry(0.76, 0.032, 0.5), goldM, 0, -0.264, 0);
+    for (let i = 0; i < 9; i += 1) {
+      makeMesh(g, new THREE.SphereGeometry(0.015, 8, 6), goldB, -0.34 + i * 0.085, -0.31, 0.286, { cast: false });
     }
+    makeMesh(g, new THREE.BoxGeometry(0.72, 0.3, 0.46), goldM, 0, -0.095, 0);
+    makeMesh(g, new THREE.BoxGeometry(0.74, 0.04, 0.48), goldB, 0, 0.074, 0);
+    makeMesh(g, new THREE.BoxGeometry(0.7, 0.016, 0.44), goldD, 0, 0.046, 0, { cast: false });
+    makeMesh(g, new THREE.BoxGeometry(0.56, 0.024, 0.022), goldB, 0, 0.026, 0.236);
+    makeMesh(g, new THREE.BoxGeometry(0.56, 0.024, 0.022), goldB, 0, -0.216, 0.236);
+    makeMesh(g, new THREE.BoxGeometry(0.024, 0.218, 0.022), goldB, -0.28, -0.095, 0.236);
+    makeMesh(g, new THREE.BoxGeometry(0.024, 0.218, 0.022), goldB, 0.28, -0.095, 0.236);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        makeMesh(g, new THREE.SphereGeometry(0.024, 10, 8), goldB, sx * 0.295, -0.095 + sy * 0.105, 0.238, { cast: false });
+      }
+      makeMesh(g, new THREE.CylinderGeometry(0.085, 0.085, 0.016, 20), goldD, sx * 0.364, -0.095, 0, { rz: Math.PI / 2 });
+      makeMesh(g, new THREE.TorusGeometry(0.085, 0.016, 8, 22), goldB, sx * 0.372, -0.095, 0, { ry: Math.PI / 2 });
+      makeMesh(g, new THREE.OctahedronGeometry(0.046, 0), goldB, sx * 0.38, -0.095, 0, { ry: Math.PI / 2 });
+      makeMesh(g, new THREE.CylinderGeometry(0.036, 0.044, 0.038, 14), goldB, sx * 0.312, 0.062, 0.2);
+    }
+    makeMesh(g, new THREE.SphereGeometry(0.2, 28, 16), goldM, 0, 0.094, 0, { stretch: [1.7, 0.98, 1.13] });
+    const ribSpecs = [[-0.275, 0.588], [-0.14, 0.883], [0, 1], [0.14, 0.883], [0.275, 0.588]];
+    for (const [xo, k] of ribSpecs) {
+      makeMesh(g, new THREE.TorusGeometry(0.2 * k, 0.0145, 8, 22, Math.PI), goldB, xo, 0.072, 0, { ry: Math.PI / 2, stretch: [1, 1, 1.13] });
+    }
+    makeMesh(g, new THREE.SphereGeometry(0.035, 10, 8), goldD, 0, 0.286, 0, { stretch: [2.2, 0.32, 1.4] });
+    makeMesh(g, new THREE.TorusGeometry(0.098, 0.017, 8, 24), goldB, 0, 0.287, 0, { rx: Math.PI / 2 });
+    makeMesh(g, new THREE.SphereGeometry(0.044, 14, 10), boxRuby, 0, 0.292, 0, { stretch: [1, 0.62, 1] });
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      makeMesh(g, new THREE.SphereGeometry(0.016, 8, 6), goldB, Math.cos(a) * 0.132, 0.288, Math.sin(a) * 0.132, { cast: false });
+    }
+    const dial = makeDial();
+    makeMesh(g, new THREE.BoxGeometry(0.48, 0.17, 0.02), goldB, 0, -0.1, 0.232);
+    makeMesh(g, new THREE.BoxGeometry(0.426, 0.122, 0.022), goldD, 0, -0.1, 0.241);
+    makeMesh(g, new THREE.PlaneGeometry(0.4, 0.108), new THREE.MeshBasicMaterial({ map: dial.texture, toneMapped: false }), 0, -0.1, 0.254, { cast: false, receive: false });
+    for (const sx of [-1, 1]) {
+      makeMesh(g, new THREE.SphereGeometry(0.021, 10, 8), goldB, sx * 0.318, -0.128, 0.238, { stretch: [1.15, 0.9, 0.6], cast: false });
+      makeMesh(g, new THREE.BoxGeometry(0.012, 0.09, 0.012), goldB, sx * 0.302, -0.085, 0.238, { cast: false });
+      makeMesh(g, new THREE.BoxGeometry(0.03, 0.014, 0.012), goldB, sx * 0.318, -0.042, 0.238, { cast: false });
+    }
+    for (let i = 0; i < 5; i += 1) {
+      makeMesh(g, new THREE.SphereGeometry(0.017, 8, 6), goldB, -0.26 + i * 0.13, 0.074, 0.252, { cast: false });
+    }
+    const crank = new THREE.Group();
+    crank.position.set(0.36, -0.12, 0);
+    makeMesh(crank, new THREE.CylinderGeometry(0.062, 0.062, 0.022, 16), goldB, 0.011, 0, 0, { rz: Math.PI / 2 });
+    makeMesh(crank, new THREE.TorusGeometry(0.062, 0.013, 8, 18), goldD, 0.024, 0, 0, { ry: Math.PI / 2 });
+    makeMesh(crank, new THREE.CylinderGeometry(0.021, 0.021, 0.16, 12), goldB, 0.092, 0, 0, { rz: Math.PI / 2 });
+    makeMesh(crank, new THREE.BoxGeometry(0.034, 0.15, 0.034), goldM, 0.175, 0.068, 0);
+    makeMesh(crank, new THREE.TorusGeometry(0.036, 0.011, 8, 16), goldB, 0.175, 0.142, 0, { ry: Math.PI / 2 });
+    makeMesh(crank, new THREE.CylinderGeometry(0.03, 0.036, 0.125, 14), boxIvory, 0.236, 0.142, 0, { rz: Math.PI / 2 });
+    makeMesh(crank, new THREE.CylinderGeometry(0.042, 0.042, 0.018, 14), goldB, 0.172, 0.142, 0, { rz: Math.PI / 2 });
+    g.add(crank);
+    const crankKnob = new THREE.Group();
+    crankKnob.position.set(0.236, 0.142, 0);
+    crank.add(crankKnob);
+    g.userData.crank = crank;
+    g.userData.crankKnob = crankKnob;
+    g.userData.setDial = (seconds) => {
+      const s = Math.max(0, Math.floor(Number(seconds) || 0));
+      const m = Math.min(99, Math.floor(s / 60));
+      const r = s % 60;
+      dial.draw(String(m).padStart(2, '0'), String(r).padStart(2, '0'));
+    };
   }
   return g;
 }

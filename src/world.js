@@ -200,6 +200,9 @@ export function createWorld(canvas, handlers = {}) {
   const onHover = handlers.onHover || (() => {});
   const onWind = handlers.onWind || (() => {});
   const onWhoosh = handlers.onWhoosh || (() => {});
+  const onBoxStart = handlers.onBoxStart || (() => {});
+  const onBoxTurn = handlers.onBoxTurn || (() => {});
+  const onBoxEnd = handlers.onBoxEnd || (() => {});
 
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const renderer = new THREE.WebGLRenderer({
@@ -264,7 +267,19 @@ export function createWorld(canvas, handlers = {}) {
   musicboxG.rotation.y = -0.58;
   musicboxG.scale.setScalar(4.2);
   musicboxG.visible = false;
+  const boxHit = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 12, 9),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, depthTest: false }),
+  );
+  boxHit.position.set(0.12, 0, 0.05);
+  musicboxG.add(boxHit);
+  mergeRigidMeshes(musicboxG, new Set([boxHit, musicboxG.userData.crank]));
   root.add(musicboxG);
+
+  const boxLight = new THREE.PointLight(0xffdca0, 0, 20, 2);
+  boxLight.position.set(2.2, 6.2, 9.4);
+  root.add(boxLight);
+  let boxLightGlow = 0;
 
   const glowTexture = softTexture(128, [
     [0, 'rgba(255,255,255,1)'],
@@ -1335,7 +1350,8 @@ export function createWorld(canvas, handlers = {}) {
   };
 
   const items = {};
-  const showcase = { group: new THREE.Group(), items: [], orderKey: '', active: false, phase: 0, dir: 1, speed: 0, shownSpeed: 0, visibility: 0 };
+  const showcase = { group: new THREE.Group(), items: [], orderKey: '', active: false, phase: 0, clock: 0, dir: 1, speed: 0, shownSpeed: 0, visibility: 0 };
+  const SHOW = { radius: 1.5, yBase: 5.6, zBase: 4.6, scale: 1.3 };
   showcase.group.visible = false;
   root.add(showcase.group);
   ITEM_IDS.forEach((id, i) => {
@@ -1611,6 +1627,8 @@ export function createWorld(canvas, handlers = {}) {
   let hoverId = null;
   let pointer = null;
   let dragging = false;
+  let boxPointer = null;
+  let boxHover = false;
   let yaw = 0;
   let yawVel = 0;
   let autoSpin = 0;
@@ -1651,7 +1669,7 @@ export function createWorld(canvas, handlers = {}) {
     (order || []).forEach((id, index) => {
       if (!ITEM_IDS.includes(id)) return;
       const model = createWishModel(id);
-      model.scale.setScalar(1.05);
+      model.scale.setScalar(SHOW.scale);
       model.position.set(0, -2, 0);
       model.userData.baseIndex = index;
       model.userData.id = id;
@@ -1669,45 +1687,58 @@ export function createWorld(canvas, handlers = {}) {
 
   function updateShowcase(dt) {
     const targetVis = showcase.active ? 1 : 0;
-    const k = targetVis > showcase.visibility ? 1 - Math.exp(-dt * 2.8) : 1 - Math.exp(-dt * 2.2);
+    const k = 1 - Math.exp(-dt * 2.6);
     showcase.visibility += (targetVis - showcase.visibility) * k;
     const targetSpeed = showcase.active ? showcase.speed : 0;
-    const sk = targetSpeed > showcase.shownSpeed ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * 1.5);
+    const sk = targetSpeed > showcase.shownSpeed ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * 1.6);
     showcase.shownSpeed += (targetSpeed - showcase.shownSpeed) * sk;
     if (!showcase.active && showcase.visibility < 0.004) {
       showcase.visibility = 0;
       showcase.shownSpeed = 0;
+      showcase.clock = 0;
       showcase.group.visible = false;
       return;
     }
     showcase.group.visible = showcase.visibility > 0.004;
     const active = showcase.active && showcase.visibility > 0.01;
     const n = showcase.items.length || 1;
-    const radius = 1.35;
-    const yBase = 4.5;
-    const zBase = 4.6;
-    if (active) showcase.phase += dt * showcase.shownSpeed * showcase.dir;
-    const follow = active ? 1 : 1 - Math.exp(-dt * 2.4);
+    if (active) {
+      showcase.clock += dt;
+      const pulse = 1.25 + 1.05 * Math.sin(showcase.clock * 1.75);
+      showcase.phase += dt * showcase.shownSpeed * showcase.dir * pulse;
+    }
+    const follow = 1 - Math.exp(-dt * 3);
     showcase.items.forEach((m, i) => {
       const t = (i / n) * Math.PI * 2 + showcase.phase;
       let x; let y; let z; let rotY; let rotX; let s;
       if (active) {
         const appear = Math.max(0, Math.min(1, (showcase.visibility - (i / n) * 0.42) / 0.58));
-        const ease = appear * appear * (3 - 2 * appear);
-        x = Math.cos(t) * radius;
-        z = zBase + Math.sin(t) * radius * 0.55;
-        y = yBase + Math.sin(t * 2 + i * 0.4) * 0.08 + (1 - ease) * 0.55;
-        rotY = -t + Math.PI / 2 + (1 - ease) * -0.6;
-        rotX = Math.sin(t + i) * 0.06;
-        s = 1.05 * (0.15 + ease * 0.85);
-        m.visible = ease > 0.015;
+        const ease = 1 - Math.pow(1 - appear, 3);
+        const u = 1 - ease;
+        const side = i % 2 === 0 ? -1 : 1;
+        const ringX = Math.cos(t) * SHOW.radius;
+        const ringZ = SHOW.zBase + Math.sin(t) * SHOW.radius * 0.55;
+        const ringY = SHOW.yBase + Math.sin(t * 2 + i * 0.4) * 0.08;
+        const startX = -view.x + side * 1.05;
+        const startY = -view.y + ((i % 3) - 1) * 0.28;
+        const startZ = view.D - 6.2;
+        const ctrlX = ringX * 1.15;
+        const ctrlY = ringY + 1.15;
+        const ctrlZ = SHOW.zBase + 2.3;
+        x = u * u * startX + 2 * u * ease * ctrlX + ease * ease * ringX;
+        y = u * u * startY + 2 * u * ease * ctrlY + ease * ease * ringY;
+        z = u * u * startZ + 2 * u * ease * ctrlZ + ease * ease * ringZ;
+        rotY = -t + Math.PI / 2 + u * side * 2.2;
+        rotX = u * side * 0.5 + Math.sin(t + i) * 0.06;
+        s = SHOW.scale * (1.9 - 0.9 * ease);
+        m.visible = appear > 0.002;
       } else {
         x = 0;
         y = -2;
         z = 0;
         rotY = 0;
         rotX = 0;
-        s = 1;
+        s = SHOW.scale;
       }
       if (active) {
         m.position.set(x, y, z);
@@ -1735,6 +1766,11 @@ export function createWorld(canvas, handlers = {}) {
   function computeTarget() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const aspect = w / h;
+    if (mode === 'musicbox') {
+      const dist = Math.max(7.4 / (2 * TAN * 0.78), 4.9 / (2 * TAN * aspect * 0.86));
+      return { D: dist + 4.6, x: -0.25, y: 0.08 * dist * TAN - 4.1 };
+    }
     const compact = h <= 520 && w > h && w <= 950;
     const mobile = !compact && w <= 720;
     let b;
@@ -1754,7 +1790,6 @@ export function createWorld(canvas, handlers = {}) {
       else if (noteOpen) b = { cx: 0.345, cy: 0.5, aw: 0.5, ah: 0.72 };
       else b = { cx: 0.5, cy: 0.49, aw: 0.62, ah: 0.74 };
     }
-    const aspect = w / h;
     const D = Math.max(WORLD_W / (2 * TAN * aspect * b.aw), WORLD_H / (2 * TAN * b.ah));
     const sx = 2 * b.cx - 1;
     const sy = 1 - 2 * b.cy;
@@ -1771,6 +1806,11 @@ export function createWorld(canvas, handlers = {}) {
   }
 
   function syncCursor() {
+    if (mode === 'musicbox') {
+      canvas.style.cursor = boxPointer ? 'grabbing' : boxHover ? 'grab' : 'default';
+      document.body.classList.toggle('is-dragging', Boolean(boxPointer));
+      return;
+    }
     let cursor = 'default';
     if (mode === 'explore' && !noteOpen) {
       cursor = dragging ? 'grabbing' : hoverId ? 'pointer' : 'grab';
@@ -1816,7 +1856,28 @@ export function createWorld(canvas, handlers = {}) {
     return nearest;
   }
 
+  function pickBox(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.intersectObject(boxHit, false).length > 0;
+  }
+
   function onPointerDown(e) {
+    if (mode === 'musicbox') {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!pickBox(e.clientX, e.clientY)) return;
+      boxPointer = { id: e.pointerId, x: e.clientX, y: e.clientY, lastT: performance.now() };
+      boxHover = true;
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch (error) {
+        boxPointer.captureFailed = true;
+      }
+      onBoxStart();
+      syncCursor();
+      return;
+    }
     if (mode !== 'explore' || noteOpen) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     clearHover();
@@ -1833,6 +1894,28 @@ export function createWorld(canvas, handlers = {}) {
   }
 
   function onPointerMove(e) {
+    if (mode === 'musicbox') {
+      if (boxPointer && boxPointer.id === e.pointerId) {
+        const dx = e.clientX - boxPointer.x;
+        const dy = e.clientY - boxPointer.y;
+        boxPointer.x = e.clientX;
+        boxPointer.y = e.clientY;
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - boxPointer.lastT) / 1000);
+        boxPointer.lastT = now;
+        const revs = (dx - dy * 0.4) / 260;
+        if (revs) onBoxTurn(revs, dt);
+        return;
+      }
+      if (e.target === canvas && e.pointerType !== 'touch') {
+        const over = pickBox(e.clientX, e.clientY);
+        if (over !== boxHover) {
+          boxHover = over;
+          syncCursor();
+        }
+      }
+      return;
+    }
     if (pointer && pointer.id === e.pointerId) {
       const now = performance.now();
       const dx = e.clientX - pointer.x;
@@ -1858,6 +1941,18 @@ export function createWorld(canvas, handlers = {}) {
   }
 
   function endPointer(e, allowClick) {
+    if (mode === 'musicbox') {
+      if (!boxPointer || boxPointer.id !== e.pointerId) return;
+      boxPointer = null;
+      try {
+        if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      } catch (error) {
+        boxPointer = null;
+      }
+      onBoxEnd();
+      syncCursor();
+      return;
+    }
     if (!pointer || pointer.id !== e.pointerId) return;
     const wasDragging = dragging;
     const startX = pointer.x;
@@ -1899,10 +1994,22 @@ export function createWorld(canvas, handlers = {}) {
   }
 
   function onPointerLeave(e) {
+    if (mode === 'musicbox') {
+      if (!boxPointer && boxHover) {
+        boxHover = false;
+        syncCursor();
+      }
+      return;
+    }
     if (!pointer && e.target === canvas) clearHover();
   }
 
   function onWindowBlur() {
+    if (boxPointer) {
+      boxPointer = null;
+      onBoxEnd();
+      syncCursor();
+    }
     if (!pointer) return;
     pointer = null;
     dragging = false;
@@ -1930,12 +2037,20 @@ export function createWorld(canvas, handlers = {}) {
   }
   window.addEventListener('resize', onResize);
 
-  function setCrank(angle) {
+  function setCrank(angle, seconds) {
     const crank = musicboxG.userData.crank;
     if (crank) crank.rotation.x = Number(angle) || 0;
+    if (seconds !== undefined && musicboxG.userData.setDial) musicboxG.userData.setDial(seconds);
   }
 
   function setMode(next) {
+    if (mode === 'musicbox' && next !== 'musicbox') {
+      if (boxPointer) {
+        boxPointer = null;
+        onBoxEnd();
+      }
+      boxHover = false;
+    }
     mode = next;
     autoSpin = 0;
     musicboxG.visible = next === 'musicbox';
@@ -2112,6 +2227,8 @@ export function createWorld(canvas, handlers = {}) {
     orbit.position.z = damp(orbit.position.z, mode === 'musicbox' ? -2.6 : 0, 2.6, dt);
     root.rotation.z = Math.sin(elapsed * 35) * 0.011 * shakeEnergy * motionScale;
     root.rotation.x = Math.sin(elapsed * 27 + 1.1) * 0.007 * shakeEnergy * motionScale;
+    boxLightGlow = damp(boxLightGlow, mode === 'musicbox' ? 6.2 : 0, 3.2, dt);
+    boxLight.intensity = boxLightGlow * (1 + Math.sin(elapsed * 2.3) * 0.07);
     camera.position.set(0, 0, view.D);
     camera.lookAt(0, 0, 0);
   }

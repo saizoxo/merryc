@@ -52,14 +52,7 @@ const openShelfBtn = $('open-shelf');
 const openFilmBtn = $('open-film');
 const musicboxEl = $('musicbox');
 const musicboxHint = $('musicbox-hint');
-const musicboxStatus = $('musicbox-status');
 const musicboxClose = $('musicbox-close');
-const musicboxCrank = $('musicbox-crank');
-const musicboxCrankArm = $('musicbox-crank-arm');
-const drumMinTen = $('drum-min-ten');
-const drumMinOne = $('drum-min-one');
-const drumSecTen = $('drum-sec-ten');
-const drumSecOne = $('drum-sec-one');
 const secretCard = $('secret-card');
 const secretClose = $('secret-close');
 const secretKeep = $('secret-keep');
@@ -128,10 +121,9 @@ let lastSensorShake = 0;
 let boxOpen = false;
 let boxBusy = false;
 let boxAngle = 0;
-let boxLastAngle = 0;
 let boxDragging = false;
-let boxPointerId = null;
 let boxLastTick = 0;
+let boxLastTurnAt = 0;
 let boxAccum = 0;
 let boxAuto = 0;
 let boxCompleteSent = false;
@@ -870,40 +862,6 @@ function onMotionChange(event) {
   world?.setReducedMotion(reducedMotion);
 }
 
-function formatTime(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-}
-
-function setDrum(el, value) {
-  const v = String(value);
-  const span = el.querySelector('span');
-  if (span.textContent !== v) span.textContent = v;
-}
-
-function updateCounter(seconds) {
-  const s = Math.max(0, Math.floor(seconds));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  setDrum(drumMinTen, Math.floor(m / 10) % 10);
-  setDrum(drumMinOne, m % 10);
-  setDrum(drumSecTen, Math.floor(r / 10));
-  setDrum(drumSecOne, r % 10);
-}
-
-function setBoxStatus(text) {
-  musicboxStatus.textContent = text || '';
-}
-
-function angleFromEvent(event) {
-  const rect = musicboxCrank.getBoundingClientRect();
-  const cx = rect.left + rect.width * 0.5;
-  const cy = rect.top + rect.height * 0.5;
-  return Math.atan2(event.clientY - cy, event.clientX - cx);
-}
-
 function openSecretCard() {
   secretKicker.textContent = gift.secretKicker;
   secretTitle.replaceChildren(document.createTextNode(gift.secretTitleTop + ' '), Object.assign(document.createElement('em'), { textContent: gift.secretTitleEm }));
@@ -935,9 +893,7 @@ function onSecretClosed() {
 }
 
 function syncBoxUi(pos) {
-  musicboxCrankArm.style.transform = `rotate(${boxAngle}rad)`;
-  world?.setCrank?.(boxAngle);
-  updateCounter(pos || 0);
+  world?.setCrank?.(boxAngle, pos || 0);
 }
 
 function updateShowcase(speed, dir) {
@@ -971,7 +927,7 @@ async function enterMusicBox() {
     safely(() => music.setHoldDuck(true));
     boxOpen = true;
     boxAngle = 0;
-    boxLastAngle = 0;
+    boxLastTurnAt = 0;
     boxAccum = 0;
     boxAuto = 0;
     boxCompleteSent = false;
@@ -979,12 +935,14 @@ async function enterMusicBox() {
     body.classList.add('mode-musicbox');
     musicboxEl.classList.add('is-open');
     musicboxEl.setAttribute('aria-hidden', 'false');
-    musicboxHint.textContent = gift.boxHint + ' ' + gift.boxTurnHint;
-    setBoxStatus('');
+    musicboxHint.textContent = gift.boxHint;
     syncBoxUi(0);
     world?.setMode('musicbox');
     updateShowcase(0, 1);
     showToast(gift.boxOpened, false, 2200);
+    window.requestAnimationFrame(() => {
+      if (boxOpen) musicboxClose.focus({ preventScroll: true });
+    });
   } catch (error) {
     showToast(gift.boxError, true, 2600);
   } finally {
@@ -996,20 +954,19 @@ function exitMusicBox(silent) {
   if (!boxOpen) return;
   boxOpen = false;
   boxDragging = false;
-  boxPointerId = null;
   boxAuto = 0;
   musicboxEl.classList.remove('is-open');
   musicboxEl.setAttribute('aria-hidden', 'true');
   body.classList.remove('mode-musicbox');
   safely(() => music.exitMusicBox());
   safely(() => music.setHoldDuck(false));
-  updateShowcase(0, 1);
+  updateShowcase(0);
   world?.setMode(entered ? 'explore' : 'landing');
   if (!silent) showToast(gift.boxClosed, false, 2000);
 }
 
 function completeMusicBox() {
-  setBoxStatus(gift.boxComplete);
+  showToast(gift.boxComplete, false, 2400);
   window.setTimeout(() => {
     if (!boxOpen || !boxCompleteSent) return;
     openSecretCard();
@@ -1023,6 +980,7 @@ function handleMusicBoxDelta(deltaRevs, dt, quiet) {
   const result = music.musicBoxTick(deltaRevs, dt);
   if (result && !result.complete) boxCompleteSent = false;
   if (result && Math.abs(deltaRevs) > 0.0005 && !quiet) {
+    boxLastTurnAt = performance.now();
     boxAccum += Math.abs(deltaRevs);
     const step = 0.08;
     while (boxAccum >= step) {
@@ -1052,41 +1010,13 @@ function tickMusicBox(now) {
       handleMusicBoxDelta(boxAuto * dt, dt, false);
     } else if (!boxDragging && mb && !mb.complete) {
       handleMusicBoxDelta(dt, dt, true);
-    } else if (!boxDragging) {
-      updateShowcase(0, 1);
+    } else if (!boxDragging || now - boxLastTurnAt > 90) {
+      updateShowcase(0);
     }
   } else {
     boxLastTick = now;
   }
   window.requestAnimationFrame(tickMusicBox);
-}
-
-function onCrankPointerDown(event) {
-  if (!boxOpen) return;
-  boxDragging = true;
-  boxPointerId = event.pointerId;
-  boxLastAngle = angleFromEvent(event);
-  musicboxCrank.setPointerCapture(event.pointerId);
-  event.preventDefault();
-}
-
-function onCrankPointerMove(event) {
-  if (!boxOpen || !boxDragging || event.pointerId !== boxPointerId) return;
-  const a = angleFromEvent(event);
-  let diff = a - boxLastAngle;
-  if (diff > Math.PI) diff -= Math.PI * 2;
-  if (diff < -Math.PI) diff += Math.PI * 2;
-  boxLastAngle = a;
-  const deltaRevs = diff / (Math.PI * 2);
-  handleMusicBoxDelta(deltaRevs, Math.max(0.016, (performance.now() - boxLastTick) / 1000));
-  boxLastTick = performance.now();
-  event.preventDefault();
-}
-
-function onCrankPointerUp(event) {
-  if (event.pointerId !== boxPointerId) return;
-  boxDragging = false;
-  boxPointerId = null;
 }
 
 function toggleMusicBox() {
@@ -1350,10 +1280,6 @@ hideAgainBtn.addEventListener('click', hideGiftsAgain);
 openShelfBtn.addEventListener('click', openShelf);
 openFilmBtn.addEventListener('click', () => openFilm(true));
 musicboxClose.addEventListener('click', () => exitMusicBox(false));
-musicboxCrank.addEventListener('pointerdown', onCrankPointerDown);
-musicboxCrank.addEventListener('pointermove', onCrankPointerMove);
-musicboxCrank.addEventListener('pointerup', onCrankPointerUp);
-musicboxCrank.addEventListener('pointercancel', onCrankPointerUp);
 secretClose.addEventListener('click', closeSecretCard);
 secretKeep.addEventListener('click', closeSecretCard);
 secretCard.addEventListener('close', onSecretClosed);
@@ -1447,6 +1373,15 @@ try {
     onHover: handleHover,
     onWind: (level, dir) => safely(() => music.setWind(level, dir)),
     onWhoosh: (power) => safely(() => music.whoosh(power)),
+    onBoxStart: () => {
+      detachSwipe();
+      boxDragging = true;
+    },
+    onBoxTurn: (revs, dt) => handleMusicBoxDelta(revs, dt, false),
+    onBoxEnd: () => {
+      boxDragging = false;
+      if (boxOpen) updateShowcase(0);
+    },
   });
   world.setReducedMotion(reducedMotion);
   world.setState({ hung: state.hung });
