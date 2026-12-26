@@ -2340,8 +2340,26 @@ export function createWorld(canvas, handlers = {}) {
 
   const clock = new THREE.Clock();
   let rafId = 0;
+  let paused = false;
+
+  function setPaused(next) {
+    const want = Boolean(next);
+    if (want === paused) return;
+    paused = want;
+    if (paused) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    } else {
+      clock.getDelta();
+      rafId = requestAnimationFrame(frame);
+    }
+  }
 
   function frame() {
+    if (paused) {
+      rafId = 0;
+      return;
+    }
     rafId = requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
@@ -2375,6 +2393,7 @@ export function createWorld(canvas, handlers = {}) {
     snapshot,
     setShowcase,
     setCrank,
+    setPaused,
     dispose,
   };
 }

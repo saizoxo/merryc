@@ -306,13 +306,17 @@ function canOpenShelf() {
   return Boolean(state.boxDone && state.secretSeen);
 }
 
+function canMakeFilm() {
+  return canOpenShelf() && allHung();
+}
+
 function updateCompletionUi() {
   const complete = allHung();
   body.classList.toggle('is-complete', complete);
   $('guide').textContent = complete ? 'All seven wishes are on our tree now. Stay as long as you like, gudiya.' : gift.guide;
   hideAgainBtn.hidden = state.hung.length === 0;
   openShelfBtn.hidden = !canOpenShelf();
-  openFilmBtn.hidden = state.hung.length === 0;
+  openFilmBtn.hidden = !canMakeFilm();
 }
 
 function resetHideConfirm() {
@@ -1268,7 +1272,7 @@ function downloadBlob(blob, name) {
 
 async function startFilmExport() {
   if (filmBusy) return;
-  if (!state.hung.length) {
+  if (!canMakeFilm()) {
     setFilmStatus(gift.film.missing);
     return;
   }
@@ -1277,6 +1281,7 @@ async function startFilmExport() {
   filmClose.disabled = true;
   setFilmMode(filmMode);
   setFilmStatus(gift.film.recording);
+  world?.setPaused?.(true);
   try {
     if (!music.ctx) {
       try { await music.start(); } catch {}
@@ -1296,6 +1301,7 @@ async function startFilmExport() {
   } catch (error) {
     setFilmStatus(gift.film.failed);
   } finally {
+    world?.setPaused?.(false);
     filmBusy = false;
     filmMake.disabled = false;
     filmClose.disabled = false;
@@ -1313,13 +1319,13 @@ function openFilm(autoStart = true) {
   filmSongLullabySub.textContent = gift.film.songLullabySub;
   filmMake.textContent = gift.film.start;
   setFilmMode(filmMode || 'song');
-  setFilmStatus(state.hung.length ? gift.film.ready : gift.film.missing);
+  setFilmStatus(canMakeFilm() ? gift.film.ready : gift.film.missing);
   if (typeof filmDialog.showModal === 'function') {
     if (!filmDialog.open) filmDialog.showModal();
   } else {
     filmDialog.setAttribute('open', '');
   }
-  if (autoStart && state.hung.length) {
+  if (autoStart && canMakeFilm()) {
     startFilmExport();
   }
 }

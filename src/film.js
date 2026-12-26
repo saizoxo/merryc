@@ -3,9 +3,9 @@ import { gift } from './gift.js';
 const W = 1280;
 const H = 720;
 const FPS = 30;
-const INTRO = 1.4;
-const SCENE = 2.2;
-const FINALE = 4.0;
+const INTRO = 1.2;
+const SCENE = 1.9;
+const FINALE = 3.4;
 
 const PALETTES = {
   star: ['#f6e3a0', '#d39a44', '#2a1a10'],
@@ -233,8 +233,8 @@ function drawText(ctx, alpha) {
 
 function pickMime() {
   const types = [
-    'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9,opus',
     'video/webm',
   ];
   for (const type of types) {
@@ -332,7 +332,7 @@ export async function makeFilm(options) {
     throw new Error('recording not supported');
   }
   const chunks = [];
-  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4500000, audioBitsPerSecond: 128000 });
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3000000, audioBitsPerSecond: 128000 });
   rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
 
   const done = new Promise((resolve) => {
